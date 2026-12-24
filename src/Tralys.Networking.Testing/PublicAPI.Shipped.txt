@@ -1,0 +1,45 @@
+#nullable enable
+Tralys.Networking.Testing.SimDevice
+Tralys.Networking.Testing.SimDevice.Address.get -> System.Net.IPAddress!
+Tralys.Networking.Testing.SimDevice.Path.get -> Tralys.Networking.Testing.SimPath!
+Tralys.Networking.Testing.SimDevice.Path.set -> void
+Tralys.Networking.Testing.SimDevice.Remap() -> void
+Tralys.Networking.Testing.SimDevice.Roam(Tralys.Networking.Testing.SimPath? path = null) -> void
+Tralys.Networking.Testing.SimNetwork
+Tralys.Networking.Testing.SimNetwork.AddDevice(Tralys.Networking.Testing.SimPath? path = null) -> Tralys.Networking.Testing.SimDevice!
+Tralys.Networking.Testing.SimNetwork.Attach(Tralys.Networking.NetClientOptions! options, Tralys.Networking.Testing.SimDevice! device, bool guessesPauses = false) -> Tralys.Networking.NetClientOptions!
+Tralys.Networking.Testing.SimNetwork.Attach(Tralys.Networking.NetServerOptions! options, params System.Collections.Generic.IReadOnlyList<string!>! names) -> Tralys.Networking.NetServerOptions!
+Tralys.Networking.Testing.SimNetwork.Deliver() -> bool
+Tralys.Networking.Testing.SimNetwork.SimNetwork(ulong seed, System.TimeProvider! time) -> void
+Tralys.Networking.Testing.SimNetwork.UntilNext.get -> System.TimeSpan?
+Tralys.Networking.Testing.SimPath
+Tralys.Networking.Testing.SimPath.<Clone>$() -> Tralys.Networking.Testing.SimPath!
+Tralys.Networking.Testing.SimPath.Delay.get -> System.TimeSpan
+Tralys.Networking.Testing.SimPath.Delay.init -> void
+Tralys.Networking.Testing.SimPath.Equals(Tralys.Networking.Testing.SimPath? other) -> bool
+Tralys.Networking.Testing.SimPath.IsUp.get -> bool
+Tralys.Networking.Testing.SimPath.IsUp.init -> void
+Tralys.Networking.Testing.SimPath.Jitter.get -> System.TimeSpan
+Tralys.Networking.Testing.SimPath.Jitter.init -> void
+Tralys.Networking.Testing.SimPath.LargestPacket.get -> int
+Tralys.Networking.Testing.SimPath.LargestPacket.init -> void
+Tralys.Networking.Testing.SimPath.LossPercent.get -> int
+Tralys.Networking.Testing.SimPath.LossPercent.init -> void
+Tralys.Networking.Testing.SimPath.PassesUdp.get -> bool
+Tralys.Networking.Testing.SimPath.PassesUdp.init -> void
+Tralys.Networking.Testing.SimPath.SimPath() -> void
+Tralys.Networking.Testing.SimPath.TwicePercent.get -> int
+Tralys.Networking.Testing.SimPath.TwicePercent.init -> void
+Tralys.Networking.Testing.SimTime
+Tralys.Networking.Testing.SimTime.Advance(System.TimeSpan time) -> void
+Tralys.Networking.Testing.SimTime.Pause(System.TimeSpan time) -> void
+Tralys.Networking.Testing.SimTime.SimTime() -> void
+override Tralys.Networking.Testing.SimPath.Equals(object? obj) -> bool
+override Tralys.Networking.Testing.SimPath.GetHashCode() -> int
+override Tralys.Networking.Testing.SimPath.ToString() -> string!
+override Tralys.Networking.Testing.SimTime.CreateTimer(System.Threading.TimerCallback! callback, object? state, System.TimeSpan dueTime, System.TimeSpan period) -> System.Threading.ITimer!
+override Tralys.Networking.Testing.SimTime.GetTimestamp() -> long
+override Tralys.Networking.Testing.SimTime.GetUtcNow() -> System.DateTimeOffset
+override Tralys.Networking.Testing.SimTime.TimestampFrequency.get -> long
+static Tralys.Networking.Testing.SimPath.operator !=(Tralys.Networking.Testing.SimPath? left, Tralys.Networking.Testing.SimPath? right) -> bool
+static Tralys.Networking.Testing.SimPath.operator ==(Tralys.Networking.Testing.SimPath? left, Tralys.Networking.Testing.SimPath? right) -> bool
