@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-25
+
+The first release. No players have used it yet, and nobody outside the project has reviewed it for security.
+
+### Added
+
+- `Tralys.Networking`: `NetServer` and `NetClient`, which exchange reliable, ordered, encrypted messages. A client logs in
+  over TLS and goes on over UDP in QUIC's packets, or stays on TLS where UDP does not get through.
+- On UDP a connection outlives a change of network, such as from Wi-Fi to mobile data. On any carrier it outlives an
+  outage of up to about 15 seconds, and says when the other side falls silent and when it is back.
+- A server limits what strangers and its own clients can make it hold: how many may be logging in, from one address and
+  from one network, and how much may wait to be sent or read.
+- `Tralys.Networking.WebSockets`: `WebSocketListener` lets .NET clients in browsers into the same server, behind a proxy
+  that ends TLS, and `WebSocketClient` connects to it.
+- `Tralys.Networking.Testing`: `SimNetwork` and `SimTime` run whole servers and clients in one test, with delay, loss and
+  changes of network, on a clock the test moves. The same seed gives the same run.
