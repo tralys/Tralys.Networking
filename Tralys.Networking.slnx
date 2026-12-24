@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Tralys.Networking/Tralys.Networking.csproj" />
+    <Project Path="src/Tralys.Networking.Testing/Tralys.Networking.Testing.csproj" />
+    <Project Path="src/Tralys.Networking.WebSockets/Tralys.Networking.WebSockets.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tralys.Networking.Tests/Tralys.Networking.Tests.csproj" />
+    <Project Path="tests/Tralys.Networking.Judge.Tests/Tralys.Networking.Judge.Tests.csproj" />
+    <Project Path="tests/Tralys.Networking.Aot.Smoke/Tralys.Networking.Aot.Smoke.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/Tralys.Networking.Bench/Tralys.Networking.Bench.csproj" />
+    <Project Path="bench/Tralys.Networking.Spikes/Tralys.Networking.Spikes.csproj" />
+  </Folder>
+</Solution>
