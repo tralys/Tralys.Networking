@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <NoWarn>$(NoWarn.Replace('CS1591', ''))</NoWarn>
+    <IsPackable>true</IsPackable>
+    <Description>A managed, allocation-free game transport that follows QUIC: one reliable ordered stream of messages over UDP, TLS or WebSocket.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Tralys.Analyzers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tralys.Networking.Testing" />
+    <InternalsVisibleTo Include="Tralys.Networking.WebSockets" />
+    <InternalsVisibleTo Include="Tralys.Networking.Tests" />
+    <InternalsVisibleTo Include="Tralys.Networking.Judge.Tests" />
+    <InternalsVisibleTo Include="Tralys.Networking.Bench" />
+  </ItemGroup>
+</Project>

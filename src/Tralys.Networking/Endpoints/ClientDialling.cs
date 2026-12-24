@@ -1,0 +1,100 @@
+using System.Security.Authentication;
+using Tralys.Networking.Boundary;
+using Tralys.Networking.Dialling;
+using Tralys.Networking.Links;
+
+namespace Tralys.Networking.Endpoints;
+
+// A connection that has no link yet: its server's name is looked up, and TLS set up, on the thread pool.
+internal sealed class ClientDialling : IDisposable
+{
+    const string NoAnswer = "no answer in time";
+
+    readonly CancellationTokenSource stopping;
+    readonly TimeProvider time;
+    readonly long began;
+    readonly Task<Dialled> task;
+
+    public ClientDialling(
+        Connection connection,
+        Hello hello,
+        NetEndpoint server,
+        NetClientOptions options,
+        Action ready
+    )
+    {
+        (Connection, Hello, time) = (connection, hello, options.Time);
+        Link = new WorkerLink<Hardware>(connection.Link);
+        began = time.GetTimestamp();
+        stopping = new CancellationTokenSource(NetTiming.Login, options.Time);
+        task = options.Network.Dial(server, options, stopping.Token);
+        // Not every system lets go of a lookup that is called off, and the caller is not to wait for it.
+        stopping.Token.Register(ready);
+        // Rung once it is over for all to see, not a moment before.
+        _ = task.ContinueWith(
+            _ => ready(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
+    public Connection Connection { get; }
+    public WorkerLink<Hardware> Link { get; }
+    public Hello Hello { get; }
+    public long Spent => time.GetElapsedTime(began).Ticks / TimeSpan.TicksPerMicrosecond;
+
+    public bool TryFinish(out Dialled? dialled)
+    {
+        dialled = null;
+        Link.Look();
+        if (Link.IsGivenUp)
+        {
+            End();
+            return true;
+        }
+        if (!task.IsCompleted && !stopping.IsCancellationRequested)
+            return false;
+        if (task.IsCompletedSuccessfully)
+        {
+            dialled = task.Result;
+            stopping.Dispose();
+            return true;
+        }
+        var failure = task.IsCompleted ? task.Exception?.InnerException : null;
+        var cause = failure switch
+        {
+            null => DownCause.Timeout,
+            AuthenticationException => DownCause.Fault,
+            _ => DownCause.Lost,
+        };
+        Connection.RefusalText = failure?.Message ?? NoAnswer;
+        Link.MarkDown(CloseWord.Abort(NetReason.LoginEnded, cause));
+        Dispose();
+        return true;
+    }
+
+    public void End()
+    {
+        Dispose();
+        Link.Look();
+        Link.MarkDown(Link.Close.Escalate());
+    }
+
+    public void Dispose()
+    {
+        stopping.Cancel();
+        _ = task.ContinueWith(
+            static done =>
+            {
+                if (done.IsCompletedSuccessfully)
+                    done.Result.Transport.Dispose();
+                else
+                    _ = done.Exception;
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+}

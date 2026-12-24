@@ -1,0 +1,12 @@
+<Project>
+  <!-- These packages use each other's internals, so only the very same version fits. -->
+  <Target Name="RequireSameVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_SameVersion Include="@(_ProjectReferencesWithVersions)" />
+      <_ProjectReferencesWithVersions Remove="@(_ProjectReferencesWithVersions)" />
+      <_ProjectReferencesWithVersions Include="@(_SameVersion)">
+        <ProjectVersion>[%(_SameVersion.ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+</Project>

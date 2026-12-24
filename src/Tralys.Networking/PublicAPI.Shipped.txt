@@ -1,0 +1,331 @@
+#nullable enable
+Tralys.Networking.ClientHello
+Tralys.Networking.ClientHello.<Clone>$() -> Tralys.Networking.ClientHello!
+Tralys.Networking.ClientHello.Application.get -> System.ReadOnlyMemory<byte>
+Tralys.Networking.ClientHello.Application.init -> void
+Tralys.Networking.ClientHello.BuildId.get -> string!
+Tralys.Networking.ClientHello.BuildId.init -> void
+Tralys.Networking.ClientHello.ClientHello() -> void
+Tralys.Networking.ClientHello.Equals(Tralys.Networking.ClientHello? other) -> bool
+Tralys.Networking.ClientHello.Fingerprints.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+Tralys.Networking.ClientHello.Fingerprints.init -> void
+Tralys.Networking.ClientHello.From.get -> Tralys.Networking.NetAddress
+Tralys.Networking.ClientHello.From.init -> void
+Tralys.Networking.CloseMode
+Tralys.Networking.CloseMode.Abort = 1 -> Tralys.Networking.CloseMode
+Tralys.Networking.CloseMode.Drain = 0 -> Tralys.Networking.CloseMode
+Tralys.Networking.Connection
+Tralys.Networking.Connection.Admit() -> void
+Tralys.Networking.Connection.Append(scoped System.ReadOnlySpan<byte> message) -> bool
+Tralys.Networking.Connection.CertifiedName.get -> string?
+Tralys.Networking.Connection.Close(uint reason, Tralys.Networking.CloseMode mode) -> void
+Tralys.Networking.Connection.Id.get -> Tralys.Networking.ConnectionId
+Tralys.Networking.Connection.IsBehind.get -> bool
+Tralys.Networking.Connection.IsOpen.get -> bool
+Tralys.Networking.Connection.IsSilent.get -> bool
+Tralys.Networking.Connection.RemoteAddress.get -> Tralys.Networking.NetAddress
+Tralys.Networking.Connection.Room.get -> int
+Tralys.Networking.Connection.Stats.get -> Tralys.Networking.LinkStats
+Tralys.Networking.Connection.Tag.get -> object?
+Tralys.Networking.Connection.Tag.set -> void
+Tralys.Networking.ConnectionId
+Tralys.Networking.ConnectionId.ConnectionId() -> void
+Tralys.Networking.ConnectionId.ConnectionId(long Value) -> void
+Tralys.Networking.ConnectionId.Deconstruct(out long Value) -> void
+Tralys.Networking.ConnectionId.Equals(Tralys.Networking.ConnectionId other) -> bool
+Tralys.Networking.ConnectionId.Value.get -> long
+Tralys.Networking.ConnectionId.Value.init -> void
+Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Fault = 6 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Local = 0 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Lost = 3 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Overflow = 5 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.PeerReason = 1 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Refused = 4 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Timeout = 2 -> Tralys.Networking.DownCause
+Tralys.Networking.GateLimits
+Tralys.Networking.GateLimits.Deconstruct(out int InAll, out int PerNetwork, out int PerSubscriber) -> void
+Tralys.Networking.GateLimits.Equals(Tralys.Networking.GateLimits other) -> bool
+Tralys.Networking.GateLimits.GateLimits() -> void
+Tralys.Networking.GateLimits.GateLimits(int InAll, int PerNetwork, int PerSubscriber) -> void
+Tralys.Networking.GateLimits.InAll.get -> int
+Tralys.Networking.GateLimits.InAll.init -> void
+Tralys.Networking.GateLimits.PerNetwork.get -> int
+Tralys.Networking.GateLimits.PerNetwork.init -> void
+Tralys.Networking.GateLimits.PerSubscriber.get -> int
+Tralys.Networking.GateLimits.PerSubscriber.init -> void
+Tralys.Networking.LinkStats
+Tralys.Networking.LinkStats.Equals(Tralys.Networking.LinkStats other) -> bool
+Tralys.Networking.LinkStats.IsOnUdp.get -> bool
+Tralys.Networking.LinkStats.IsOnUdp.init -> void
+Tralys.Networking.LinkStats.LinkStats() -> void
+Tralys.Networking.LinkStats.PacketsLost.get -> long
+Tralys.Networking.LinkStats.PacketsLost.init -> void
+Tralys.Networking.LinkStats.PacketsSent.get -> long
+Tralys.Networking.LinkStats.PacketsSent.init -> void
+Tralys.Networking.LinkStats.RoundTrip.get -> System.TimeSpan
+Tralys.Networking.LinkStats.RoundTrip.init -> void
+Tralys.Networking.LinkStats.Unacknowledged.get -> long
+Tralys.Networking.LinkStats.Unacknowledged.init -> void
+Tralys.Networking.LinkStats.Unsent.get -> long
+Tralys.Networking.LinkStats.Unsent.init -> void
+Tralys.Networking.LoopTurn
+Tralys.Networking.LoopTurn.Dispose() -> void
+Tralys.Networking.LoopTurn.LoopTurn() -> void
+Tralys.Networking.NetAddress
+Tralys.Networking.NetAddress.Deconstruct(out System.UInt128 Host, out ushort Port, out uint Scope) -> void
+Tralys.Networking.NetAddress.Equals(Tralys.Networking.NetAddress other) -> bool
+Tralys.Networking.NetAddress.Host.get -> System.UInt128
+Tralys.Networking.NetAddress.Host.init -> void
+Tralys.Networking.NetAddress.IsV4.get -> bool
+Tralys.Networking.NetAddress.NetAddress() -> void
+Tralys.Networking.NetAddress.NetAddress(System.UInt128 Host, ushort Port, uint Scope = 0) -> void
+Tralys.Networking.NetAddress.Port.get -> ushort
+Tralys.Networking.NetAddress.Port.init -> void
+Tralys.Networking.NetAddress.Scope.get -> uint
+Tralys.Networking.NetAddress.Scope.init -> void
+Tralys.Networking.NetAddress.ToEndPoint() -> System.Net.IPEndPoint!
+Tralys.Networking.NetAddress.ToSubscriber() -> Tralys.Networking.NetAddress
+Tralys.Networking.NetClient
+Tralys.Networking.NetClient.Connect(Tralys.Networking.NetEndpoint server, System.ReadOnlySpan<byte> hello) -> Tralys.Networking.Connection!
+Tralys.Networking.NetClient.Dispose() -> void
+Tralys.Networking.NetClient.Flush() -> void
+Tralys.Networking.NetClient.IsDrained.get -> bool
+Tralys.Networking.NetClient.NetClient(Tralys.Networking.NetClientOptions! options) -> void
+Tralys.Networking.NetClient.OnAddressesChanged() -> void
+Tralys.Networking.NetClient.OnNetworkChanged() -> void
+Tralys.Networking.NetClient.Park(System.TimeSpan atMost) -> void
+Tralys.Networking.NetClient.Pump() -> bool
+Tralys.Networking.NetClient.TakeLoop() -> Tralys.Networking.LoopTurn
+Tralys.Networking.NetClient.TryReceive(out Tralys.Networking.Received received) -> bool
+Tralys.Networking.NetClientOptions
+Tralys.Networking.NetClientOptions.<Clone>$() -> Tralys.Networking.NetClientOptions!
+Tralys.Networking.NetClientOptions.BuildId.get -> string!
+Tralys.Networking.NetClientOptions.BuildId.init -> void
+Tralys.Networking.NetClientOptions.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+Tralys.Networking.NetClientOptions.Certificate.init -> void
+Tralys.Networking.NetClientOptions.Equals(Tralys.Networking.NetClientOptions? other) -> bool
+Tralys.Networking.NetClientOptions.Fingerprints.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+Tralys.Networking.NetClientOptions.Fingerprints.init -> void
+Tralys.Networking.NetClientOptions.Limits.get -> Tralys.Networking.NetLimits
+Tralys.Networking.NetClientOptions.Limits.init -> void
+Tralys.Networking.NetClientOptions.Log.get -> System.Action<string!>?
+Tralys.Networking.NetClientOptions.Log.init -> void
+Tralys.Networking.NetClientOptions.NetClientOptions() -> void
+Tralys.Networking.NetClientOptions.ReceivedBytes.get -> int
+Tralys.Networking.NetClientOptions.ReceivedBytes.init -> void
+Tralys.Networking.NetClientOptions.ReceivedMessages.get -> int
+Tralys.Networking.NetClientOptions.ReceivedMessages.init -> void
+Tralys.Networking.NetClientOptions.Roots.get -> System.Security.Cryptography.X509Certificates.X509Certificate2Collection!
+Tralys.Networking.NetClientOptions.Roots.init -> void
+Tralys.Networking.NetClientOptions.Time.get -> System.TimeProvider!
+Tralys.Networking.NetClientOptions.Time.init -> void
+Tralys.Networking.NetClientOptions.Validate() -> void
+Tralys.Networking.NetEndpoint
+Tralys.Networking.NetEndpoint.Deconstruct(out string! Host, out int Port) -> void
+Tralys.Networking.NetEndpoint.Equals(Tralys.Networking.NetEndpoint other) -> bool
+Tralys.Networking.NetEndpoint.Host.get -> string!
+Tralys.Networking.NetEndpoint.Host.init -> void
+Tralys.Networking.NetEndpoint.NetEndpoint() -> void
+Tralys.Networking.NetEndpoint.NetEndpoint(string! Host, int Port) -> void
+Tralys.Networking.NetEndpoint.Port.get -> int
+Tralys.Networking.NetEndpoint.Port.init -> void
+Tralys.Networking.NetLimits
+Tralys.Networking.NetLimits.Deconstruct(out int Window, out int LargestMessage, out int Queue) -> void
+Tralys.Networking.NetLimits.Equals(Tralys.Networking.NetLimits other) -> bool
+Tralys.Networking.NetLimits.LargestMessage.get -> int
+Tralys.Networking.NetLimits.LargestMessage.init -> void
+Tralys.Networking.NetLimits.NetLimits() -> void
+Tralys.Networking.NetLimits.NetLimits(int Window, int LargestMessage, int Queue) -> void
+Tralys.Networking.NetLimits.Queue.get -> int
+Tralys.Networking.NetLimits.Queue.init -> void
+Tralys.Networking.NetLimits.Window.get -> int
+Tralys.Networking.NetLimits.Window.init -> void
+Tralys.Networking.NetReason
+Tralys.Networking.NetServer
+Tralys.Networking.NetServer.BeginDrain(uint reason, System.TimeSpan atMost) -> void
+Tralys.Networking.NetServer.Dispose() -> void
+Tralys.Networking.NetServer.Flush() -> void
+Tralys.Networking.NetServer.Flush(System.ReadOnlySpan<Tralys.Networking.Connection!> connections) -> void
+Tralys.Networking.NetServer.IsAccepting.get -> bool
+Tralys.Networking.NetServer.IsDrained.get -> bool
+Tralys.Networking.NetServer.LocalEndPoint.get -> System.Net.IPEndPoint!
+Tralys.Networking.NetServer.NetServer(Tralys.Networking.NetServerOptions! options) -> void
+Tralys.Networking.NetServer.Park(System.TimeSpan atMost) -> void
+Tralys.Networking.NetServer.ParkWorker(int worker, System.TimeSpan atMost) -> void
+Tralys.Networking.NetServer.PumpWorker(int worker) -> bool
+Tralys.Networking.NetServer.Stats.get -> Tralys.Networking.ServerStats
+Tralys.Networking.NetServer.TakeLoop() -> Tralys.Networking.LoopTurn
+Tralys.Networking.NetServer.TryReceive(out Tralys.Networking.Received received) -> bool
+Tralys.Networking.NetServerOptions
+Tralys.Networking.NetServerOptions.<Clone>$() -> Tralys.Networking.NetServerOptions!
+Tralys.Networking.NetServerOptions.AfterLogin.get -> Tralys.Networking.NetLimits
+Tralys.Networking.NetServerOptions.AfterLogin.init -> void
+Tralys.Networking.NetServerOptions.BeforeLogin.get -> Tralys.Networking.NetLimits
+Tralys.Networking.NetServerOptions.BeforeLogin.init -> void
+Tralys.Networking.NetServerOptions.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+Tralys.Networking.NetServerOptions.Certificate.init -> void
+Tralys.Networking.NetServerOptions.ClientRoots.get -> System.Security.Cryptography.X509Certificates.X509Certificate2Collection?
+Tralys.Networking.NetServerOptions.ClientRoots.init -> void
+Tralys.Networking.NetServerOptions.ComputingHandshakes.get -> int
+Tralys.Networking.NetServerOptions.ComputingHandshakes.init -> void
+Tralys.Networking.NetServerOptions.Equals(Tralys.Networking.NetServerOptions? other) -> bool
+Tralys.Networking.NetServerOptions.Faulted.get -> System.Action<System.Exception!>?
+Tralys.Networking.NetServerOptions.Faulted.init -> void
+Tralys.Networking.NetServerOptions.Fingerprints.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+Tralys.Networking.NetServerOptions.Fingerprints.init -> void
+Tralys.Networking.NetServerOptions.Handshaking.get -> Tralys.Networking.GateLimits
+Tralys.Networking.NetServerOptions.Handshaking.init -> void
+Tralys.Networking.NetServerOptions.Intermediates.get -> System.Security.Cryptography.X509Certificates.X509Certificate2Collection?
+Tralys.Networking.NetServerOptions.Intermediates.init -> void
+Tralys.Networking.NetServerOptions.Judge.get -> System.Func<Tralys.Networking.ClientHello!, Tralys.Networking.Refusal?>?
+Tralys.Networking.NetServerOptions.Judge.init -> void
+Tralys.Networking.NetServerOptions.Listen.get -> System.Net.IPEndPoint!
+Tralys.Networking.NetServerOptions.Listen.init -> void
+Tralys.Networking.NetServerOptions.Log.get -> System.Action<string!>?
+Tralys.Networking.NetServerOptions.Log.init -> void
+Tralys.Networking.NetServerOptions.MaxConnections.get -> int
+Tralys.Networking.NetServerOptions.MaxConnections.init -> void
+Tralys.Networking.NetServerOptions.NetServerOptions() -> void
+Tralys.Networking.NetServerOptions.NotLoggedIn.get -> Tralys.Networking.GateLimits
+Tralys.Networking.NetServerOptions.NotLoggedIn.init -> void
+Tralys.Networking.NetServerOptions.OutdatedText.get -> string!
+Tralys.Networking.NetServerOptions.OutdatedText.init -> void
+Tralys.Networking.NetServerOptions.PublishedUdpPorts.get -> System.Collections.Generic.IReadOnlyList<ushort>?
+Tralys.Networking.NetServerOptions.PublishedUdpPorts.init -> void
+Tralys.Networking.NetServerOptions.ReceiveMemory.get -> long
+Tralys.Networking.NetServerOptions.ReceiveMemory.init -> void
+Tralys.Networking.NetServerOptions.ReceivedBytes.get -> int
+Tralys.Networking.NetServerOptions.ReceivedBytes.init -> void
+Tralys.Networking.NetServerOptions.ReceivedMessages.get -> int
+Tralys.Networking.NetServerOptions.ReceivedMessages.init -> void
+Tralys.Networking.NetServerOptions.SendMemory.get -> long
+Tralys.Networking.NetServerOptions.SendMemory.init -> void
+Tralys.Networking.NetServerOptions.SocketBuffer.get -> int
+Tralys.Networking.NetServerOptions.SocketBuffer.init -> void
+Tralys.Networking.NetServerOptions.Time.get -> System.TimeProvider!
+Tralys.Networking.NetServerOptions.Time.init -> void
+Tralys.Networking.NetServerOptions.UdpAddress.get -> System.Net.IPAddress?
+Tralys.Networking.NetServerOptions.UdpAddress.init -> void
+Tralys.Networking.NetServerOptions.UdpPorts.get -> System.Collections.Generic.IReadOnlyList<ushort>!
+Tralys.Networking.NetServerOptions.UdpPorts.init -> void
+Tralys.Networking.NetServerOptions.Validate() -> void
+Tralys.Networking.NetServerOptions.Workers.get -> int
+Tralys.Networking.NetServerOptions.Workers.init -> void
+Tralys.Networking.NetTiming
+Tralys.Networking.Received
+Tralys.Networking.Received.ArrivedAt.get -> long
+Tralys.Networking.Received.Bytes.get -> System.ReadOnlySpan<byte>
+Tralys.Networking.Received.Cause.get -> Tralys.Networking.DownCause
+Tralys.Networking.Received.Connection.get -> Tralys.Networking.Connection!
+Tralys.Networking.Received.Kind.get -> Tralys.Networking.ReceivedKind
+Tralys.Networking.Received.Reason.get -> uint
+Tralys.Networking.Received.Received() -> void
+Tralys.Networking.Received.Text.get -> string!
+Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.AddressChanged = 6 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.Behind = 4 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.CaughtUp = 5 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.Down = 7 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.Heard = 3 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.Message = 1 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.Silent = 2 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.ReceivedKind.Up = 0 -> Tralys.Networking.ReceivedKind
+Tralys.Networking.Refusal
+Tralys.Networking.Refusal.<Clone>$() -> Tralys.Networking.Refusal!
+Tralys.Networking.Refusal.Deconstruct(out uint Reason, out string! Text) -> void
+Tralys.Networking.Refusal.Equals(Tralys.Networking.Refusal? other) -> bool
+Tralys.Networking.Refusal.Reason.get -> uint
+Tralys.Networking.Refusal.Reason.init -> void
+Tralys.Networking.Refusal.Refusal(uint Reason, string! Text) -> void
+Tralys.Networking.Refusal.Text.get -> string!
+Tralys.Networking.Refusal.Text.init -> void
+Tralys.Networking.ServerStats
+Tralys.Networking.ServerStats.Connections.get -> int
+Tralys.Networking.ServerStats.Connections.init -> void
+Tralys.Networking.ServerStats.Equals(Tralys.Networking.ServerStats other) -> bool
+Tralys.Networking.ServerStats.Faults.get -> long
+Tralys.Networking.ServerStats.Faults.init -> void
+Tralys.Networking.ServerStats.Forged.get -> long
+Tralys.Networking.ServerStats.Forged.init -> void
+Tralys.Networking.ServerStats.NotLoggedIn.get -> int
+Tralys.Networking.ServerStats.NotLoggedIn.init -> void
+Tralys.Networking.ServerStats.Overflowed.get -> long
+Tralys.Networking.ServerStats.Overflowed.init -> void
+Tralys.Networking.ServerStats.Refused.get -> long
+Tralys.Networking.ServerStats.Refused.init -> void
+Tralys.Networking.ServerStats.ServerStats() -> void
+Tralys.Networking.ServerStats.TimedOut.get -> long
+Tralys.Networking.ServerStats.TimedOut.init -> void
+Tralys.Networking.ServerStats.TurnedAway.get -> long
+Tralys.Networking.ServerStats.TurnedAway.init -> void
+Tralys.Networking.ServerStats.UnknownIds.get -> long
+Tralys.Networking.ServerStats.UnknownIds.init -> void
+const Tralys.Networking.NetReason.Fault = 4294901764 -> uint
+const Tralys.Networking.NetReason.First = 4294901760 -> uint
+const Tralys.Networking.NetReason.LoginEnded = 4294901766 -> uint
+const Tralys.Networking.NetReason.MessageTooLarge = 4294901762 -> uint
+const Tralys.Networking.NetReason.NumbersExhausted = 4294901763 -> uint
+const Tralys.Networking.NetReason.Outdated = 4294901767 -> uint
+const Tralys.Networking.NetReason.Overflow = 4294901761 -> uint
+const Tralys.Networking.NetReason.SilentTooLong = 4294901765 -> uint
+override Tralys.Networking.ClientHello.Equals(object? obj) -> bool
+override Tralys.Networking.ClientHello.GetHashCode() -> int
+override Tralys.Networking.ClientHello.ToString() -> string!
+~override Tralys.Networking.ConnectionId.Equals(object obj) -> bool
+override Tralys.Networking.ConnectionId.GetHashCode() -> int
+~override Tralys.Networking.ConnectionId.ToString() -> string
+~override Tralys.Networking.GateLimits.Equals(object obj) -> bool
+override Tralys.Networking.GateLimits.GetHashCode() -> int
+~override Tralys.Networking.GateLimits.ToString() -> string
+~override Tralys.Networking.LinkStats.Equals(object obj) -> bool
+override Tralys.Networking.LinkStats.GetHashCode() -> int
+~override Tralys.Networking.LinkStats.ToString() -> string
+~override Tralys.Networking.NetAddress.Equals(object obj) -> bool
+override Tralys.Networking.NetAddress.GetHashCode() -> int
+override Tralys.Networking.NetAddress.ToString() -> string!
+override Tralys.Networking.NetClientOptions.Equals(object? obj) -> bool
+override Tralys.Networking.NetClientOptions.GetHashCode() -> int
+override Tralys.Networking.NetClientOptions.ToString() -> string!
+~override Tralys.Networking.NetEndpoint.Equals(object obj) -> bool
+override Tralys.Networking.NetEndpoint.GetHashCode() -> int
+~override Tralys.Networking.NetEndpoint.ToString() -> string
+~override Tralys.Networking.NetLimits.Equals(object obj) -> bool
+override Tralys.Networking.NetLimits.GetHashCode() -> int
+~override Tralys.Networking.NetLimits.ToString() -> string
+override Tralys.Networking.NetServerOptions.Equals(object? obj) -> bool
+override Tralys.Networking.NetServerOptions.GetHashCode() -> int
+override Tralys.Networking.NetServerOptions.ToString() -> string!
+override Tralys.Networking.Refusal.Equals(object? obj) -> bool
+override Tralys.Networking.Refusal.GetHashCode() -> int
+override Tralys.Networking.Refusal.ToString() -> string!
+~override Tralys.Networking.ServerStats.Equals(object obj) -> bool
+override Tralys.Networking.ServerStats.GetHashCode() -> int
+~override Tralys.Networking.ServerStats.ToString() -> string
+static Tralys.Networking.ClientHello.operator !=(Tralys.Networking.ClientHello? left, Tralys.Networking.ClientHello? right) -> bool
+static Tralys.Networking.ClientHello.operator ==(Tralys.Networking.ClientHello? left, Tralys.Networking.ClientHello? right) -> bool
+static Tralys.Networking.ConnectionId.operator !=(Tralys.Networking.ConnectionId left, Tralys.Networking.ConnectionId right) -> bool
+static Tralys.Networking.ConnectionId.operator ==(Tralys.Networking.ConnectionId left, Tralys.Networking.ConnectionId right) -> bool
+static Tralys.Networking.GateLimits.operator !=(Tralys.Networking.GateLimits left, Tralys.Networking.GateLimits right) -> bool
+static Tralys.Networking.GateLimits.operator ==(Tralys.Networking.GateLimits left, Tralys.Networking.GateLimits right) -> bool
+static Tralys.Networking.LinkStats.operator !=(Tralys.Networking.LinkStats left, Tralys.Networking.LinkStats right) -> bool
+static Tralys.Networking.LinkStats.operator ==(Tralys.Networking.LinkStats left, Tralys.Networking.LinkStats right) -> bool
+static Tralys.Networking.NetAddress.From(System.Net.IPEndPoint! endPoint) -> Tralys.Networking.NetAddress
+static Tralys.Networking.NetAddress.operator !=(Tralys.Networking.NetAddress left, Tralys.Networking.NetAddress right) -> bool
+static Tralys.Networking.NetAddress.operator ==(Tralys.Networking.NetAddress left, Tralys.Networking.NetAddress right) -> bool
+static Tralys.Networking.NetClientOptions.operator !=(Tralys.Networking.NetClientOptions? left, Tralys.Networking.NetClientOptions? right) -> bool
+static Tralys.Networking.NetClientOptions.operator ==(Tralys.Networking.NetClientOptions? left, Tralys.Networking.NetClientOptions? right) -> bool
+static Tralys.Networking.NetEndpoint.operator !=(Tralys.Networking.NetEndpoint left, Tralys.Networking.NetEndpoint right) -> bool
+static Tralys.Networking.NetEndpoint.operator ==(Tralys.Networking.NetEndpoint left, Tralys.Networking.NetEndpoint right) -> bool
+static Tralys.Networking.NetLimits.operator !=(Tralys.Networking.NetLimits left, Tralys.Networking.NetLimits right) -> bool
+static Tralys.Networking.NetLimits.operator ==(Tralys.Networking.NetLimits left, Tralys.Networking.NetLimits right) -> bool
+static Tralys.Networking.NetServerOptions.operator !=(Tralys.Networking.NetServerOptions? left, Tralys.Networking.NetServerOptions? right) -> bool
+static Tralys.Networking.NetServerOptions.operator ==(Tralys.Networking.NetServerOptions? left, Tralys.Networking.NetServerOptions? right) -> bool
+static Tralys.Networking.NetTiming.ClientSilence.get -> System.TimeSpan
+static Tralys.Networking.NetTiming.Login.get -> System.TimeSpan
+static Tralys.Networking.NetTiming.ServerSilence.get -> System.TimeSpan
+static Tralys.Networking.NetTiming.SilentAfter(System.TimeSpan roundTrip) -> System.TimeSpan
+static Tralys.Networking.Refusal.operator !=(Tralys.Networking.Refusal? left, Tralys.Networking.Refusal? right) -> bool
+static Tralys.Networking.Refusal.operator ==(Tralys.Networking.Refusal? left, Tralys.Networking.Refusal? right) -> bool
+static Tralys.Networking.ServerStats.operator !=(Tralys.Networking.ServerStats left, Tralys.Networking.ServerStats right) -> bool
+static Tralys.Networking.ServerStats.operator ==(Tralys.Networking.ServerStats left, Tralys.Networking.ServerStats right) -> bool

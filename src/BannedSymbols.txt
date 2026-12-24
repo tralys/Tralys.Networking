@@ -1,0 +1,42 @@
+P:System.TimeProvider.System;Take options.Time, which a simulation steps
+T:System.Diagnostics.Stopwatch;Take options.Time, which a simulation steps
+P:System.DateTime.Now;Take options.Time, which a simulation steps
+P:System.DateTime.UtcNow;Take options.Time, which a simulation steps
+P:System.DateTime.Today;Take options.Time, which a simulation steps
+P:System.DateTimeOffset.Now;Take options.Time, which a simulation steps
+P:System.DateTimeOffset.UtcNow;Take options.Time, which a simulation steps
+P:System.Environment.TickCount;Take options.Time, which a simulation steps
+P:System.Environment.TickCount64;Take options.Time, which a simulation steps
+M:System.Threading.Tasks.Task.Delay(System.Int32);Pass options.Time
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Pass options.Time
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Pass options.Time
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Pass options.Time
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan);Pass options.Time
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Pass options.Time
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan);Pass options.Time
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Pass options.Time
+M:System.Threading.CancellationTokenSource.#ctor(System.TimeSpan);Pass options.Time
+M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Pass options.Time
+M:System.Threading.CancellationTokenSource.CancelAfter(System.TimeSpan);Pass options.Time to a source of its own and link the two
+M:System.Threading.CancellationTokenSource.CancelAfter(System.Int32);Pass options.Time to a source of its own and link the two
+T:System.Threading.Timer;The worker's wheel keeps every timer
+T:System.Threading.PeriodicTimer;The worker's wheel keeps every timer
+T:System.Timers.Timer;The worker's wheel keeps every timer
+T:System.Security.Cryptography.RandomNumberGenerator;Draw from options.Entropy, which a simulation seeds
+T:System.Random;Draw from options.Entropy, which a simulation seeds
+M:System.Guid.NewGuid;Draw from options.Entropy, which a simulation seeds
+M:System.Guid.CreateVersion7;Draw from options.Entropy, which a simulation seeds
+M:System.Guid.CreateVersion7(System.DateTimeOffset);Draw from options.Entropy, which a simulation seeds
+M:System.Threading.Thread.#ctor(System.Threading.ThreadStart);The application owns every thread
+M:System.Threading.Thread.#ctor(System.Threading.ThreadStart,System.Int32);The application owns every thread
+M:System.Threading.Thread.#ctor(System.Threading.ParameterizedThreadStart);The application owns every thread
+M:System.Threading.Thread.#ctor(System.Threading.ParameterizedThreadStart,System.Int32);The application owns every thread
+M:System.Threading.Thread.Sleep(System.Int32);A worker waits on its bell, where it can be woken
+M:System.Threading.Thread.Sleep(System.TimeSpan);A worker waits on its bell, where it can be woken
+M:System.Threading.Tasks.Task.Wait;A pump never waits for a task
+M:System.Threading.Tasks.Task.Wait(System.Int32);A pump never waits for a task
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan);A pump never waits for a task
+M:System.Threading.Tasks.Task.Wait(System.Threading.CancellationToken);A pump never waits for a task
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[]);A pump never waits for a task
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[]);A pump never waits for a task
+M:System.Threading.Tasks.Task.RunSynchronously;A pump never waits for a task

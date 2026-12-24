@@ -1,0 +1,248 @@
+using Tralys.Networking.Boundary;
+using Tralys.Networking.Packets;
+using Tralys.Networking.Paths;
+using Tralys.Networking.Speed;
+
+namespace Tralys.Networking.Engine;
+
+[FramePath]
+internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
+{
+    const long MostFailures = 1L << 52;
+
+    readonly PacketSealer sealer;
+    readonly PacketOpener opener;
+    readonly PathRules paths;
+    readonly SpeedControl speed;
+    readonly AckTracker acks = new();
+    readonly LossRecovery recovery;
+    readonly SilenceMeter silence;
+    long newestUseful = -1;
+
+    // Where the peer's close came from, until it is answered there: the path in use may be the one that failed.
+    Route? closedFrom;
+    bool owesHandshakeDone;
+
+    public QuicCore(CoreSetup setup)
+        : base(setup, setup.PeerWindow)
+    {
+        sealer = setup.Sealer;
+        opener = setup.Opener;
+        paths = setup.Paths;
+        speed = setup.Speed;
+        recovery = new LossRecovery(speed, this, setup.Entropy, setup.FirstNumber);
+        silence = setup.Silence;
+        At = setup.Dials ? Stage.Dialling : Stage.Open;
+    }
+
+    public LossRecovery Recovery => recovery;
+    public Route Active => paths.Active;
+    public bool IsSilent => silence.IsSilent;
+    public CloseCode? ClosedWith =>
+        Ending is SessionEnding.Owed or SessionEnding.Said or SessionEnding.GaveUp
+            ? Why.Code
+            : null;
+    public long Forgeries => opener.Failures;
+    public bool IsPathProven => paths.IsProven;
+
+    // The server read the client's choice.
+    public void Open()
+    {
+        At = Stage.Open;
+        owesHandshakeDone = true;
+        TellAddress();
+        Link.MarkUp();
+    }
+
+    public bool TryChoose(long now)
+    {
+        if (IsOver || !paths.TryEndDial())
+            return false;
+        At = Stage.Chosen;
+        silence.PingNow(now);
+        return true;
+    }
+
+    // The loop hears of it once the peer has been told.
+    public void Close(CloseWord word) => TryEnd(SessionEnding.Owed, word);
+
+    protected override void Close(CloseWord word, long now) => Close(word);
+
+    protected override void TellDown(long now)
+    {
+        if (IsOver)
+            Link.MarkDown(Why);
+    }
+
+    public override long Deadline(long now)
+    {
+        if (IsOver)
+            return closedFrom is not null ? now : Micros.Never;
+        if (IsEnding || paths.OwesProbe(now))
+            return now;
+        var smoothed = recovery.RoundTrip.Smoothed;
+        if (!paths.IsProven)
+            return paths.Deadline(smoothed);
+        if (recovery.ProbesDue > 0 || acks.IsDue(now) || (HasRoom && OwesControl))
+            return now;
+        var at = Math.Min(Math.Min(acks.DueAt, recovery.Deadline), Sending.Lag.Deadline);
+        if (MayPing)
+            at = Math.Min(at, silence.PingAt);
+        if (IsOpen)
+            at = Math.Min(at, Math.Min(silence.Deadline(smoothed), GivesUpAt));
+        at = Math.Min(at, Math.Min(paths.Deadline(smoothed), DrainEndsAt));
+        return HasRoom && Sending.TryPeek(out _) ? Math.Min(at, Math.Max(now, speed.OpensAt)) : at;
+    }
+
+    bool HasRoom => recovery.InFlight + ShortPacket.Datagram <= speed.Window;
+
+    // A small one takes no room in the window. A full one does, and a small one in its place would be answered and hide that full ones are not. Once silent it goes anyway: what the silence took fills the window until an ack comes.
+    bool MayPing =>
+        At != Stage.Dialling && (recovery.HasFullSizeArrived || HasRoom || silence.IsSilent);
+
+    public override void OnDeadline(long now)
+    {
+        if (IsOver)
+            return;
+        recovery.OnDeadline(now);
+        var smoothed = recovery.RoundTrip.Smoothed;
+        if (IsOpen && silence.Judge(now, smoothed))
+            FallSilent(now);
+        if (IsOpen && now >= GivesUpAt)
+        {
+            GiveUp();
+            return;
+        }
+        paths.OnTime(smoothed, now);
+        JudgeLag(silence.IsSilent, now);
+    }
+
+    long GivesUpAt => Math.Min(silence.GivesUpAt, SleepEndsAt(silence.IsSilent));
+
+    void GiveUp()
+    {
+        var word = CloseWord.Abort(CloseCode.SilentTooLong, DownCause.Timeout);
+        if (TryEnd(SessionEnding.GaveUp, word))
+            Link.MarkDown(Why);
+    }
+
+    // The device says its network changed, so there is no reason to wait for silence.
+    public void OnNetworkChanged(long now)
+    {
+        if (IsOver || !IsOpen)
+            return;
+        recovery.DistrustPath();
+        silence.Declare(now);
+        FallSilent(now);
+        JudgeLag(silence.IsSilent, now);
+    }
+
+    public override void OnResumed(bool runsRarely) => recovery.OnPaused(runsRarely);
+
+    public override void WriteGauges()
+    {
+        if (IsOpen)
+            Link.Link.Gauges.Set(
+                recovery.RoundTrip.Known,
+                recovery.NextNumber,
+                recovery.Lost,
+                isUdp: true
+            );
+    }
+
+    // What goes on telling a peer that may not have heard of the close. Null when the peer closed first, or when nobody was ever there.
+    public ClosedSession? TakeClosed(long now)
+    {
+        if (Ending is not (SessionEnding.Said or SessionEnding.GaveUp))
+            return null;
+        var isAnybodyThere = Ending == SessionEnding.Said;
+        Ending = SessionEnding.HandedOver;
+        return new ClosedSession(
+            new ClosedSetup
+            {
+                Sealer = sealer,
+                Opener = opener,
+                Paths = paths,
+                Reason = Why.Code,
+                NextNumber = recovery.TakeNumber(now),
+                IsServer = IsServer,
+                Now = now,
+                TellsEvery = isAnybodyThere ? recovery.RoundTrip.Timeout : Micros.Never,
+            }
+        );
+    }
+
+    void Look(long now)
+    {
+        LookAtLink(now);
+        CloseOnceDue(hasDelivered: Sending.Confirmed == Link.End, now);
+    }
+
+    void FallSilent(long now)
+    {
+        Link.SetSilent(true);
+        paths.OnSilent(now);
+    }
+
+    void Move(PathMove? move, long now)
+    {
+        if (move is not { } made)
+            return;
+        if (made.IsFirst)
+        {
+            recovery.OnFirstPath(made.FirstRoundTrip);
+            TellAddress();
+            return;
+        }
+        silence.OnHeardElsewhere(now);
+        OnAnswered(now - made.FirstRoundTrip);
+        recovery.Move(made, now);
+        if (!made.KeepsEstimates)
+            Sending.Lag.StartOver();
+        TellAddress();
+        if (!IsServer)
+            silence.PingNow(now);
+    }
+
+    // A client that has not chosen UDP may yet stay on TLS, where it has another address.
+    void TellAddress()
+    {
+        if (IsServer && IsOpen)
+            Link.SetAddress(new PeerAddress(paths.Active.Remote));
+    }
+
+    void IPacketOutcomes.OnAcknowledged(in PacketContent content)
+    {
+        foreach (var piece in content.Pieces)
+            Sending.OnConfirmed(piece);
+        if (content.Report is { } report)
+            acks.OnReported(report);
+        if (content.IsAnswer)
+            paths.OnAnswerHeard();
+        if (content.IdSequence >= 0)
+            paths.OnIdAcknowledged(content.IdSequence);
+    }
+
+    void IPacketOutcomes.OnLost(in PacketContent content)
+    {
+        foreach (var piece in content.Pieces)
+            Sending.OnLost(piece);
+        if (content.Limit >= 0)
+            Receiving.OnLimitLost(content.Limit);
+        if (content.BlockedAt >= 0)
+            Sending.OnBlockedLost(content.BlockedAt);
+        if (content.IdSequence >= 0)
+            paths.OnIdLost(content.IdSequence);
+        owesHandshakeDone |= content.IsHandshakeDone;
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        if (Ending == SessionEnding.HandedOver)
+            return;
+        paths.ReleaseIds();
+        sealer.Dispose();
+        opener.Dispose();
+    }
+}
