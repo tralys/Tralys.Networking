@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <NoWarn>$(NoWarn.Replace('CS1591', ''))</NoWarn>
+    <IsPackable>true</IsPackable>
+    <Description>Tralys.Networking over WebSockets: browsers reach the same server, behind a proxy that ends TLS.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <ProjectReference Include="../Tralys.Networking/Tralys.Networking.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tralys.Networking.Tests" />
+  </ItemGroup>
+</Project>

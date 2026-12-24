@@ -1,0 +1,26 @@
+#nullable enable
+Tralys.Networking.WebSockets.WebSocketClient
+Tralys.Networking.WebSockets.WebSocketListener
+Tralys.Networking.WebSockets.WebSocketListener.Dispose() -> void
+Tralys.Networking.WebSockets.WebSocketListener.LocalEndPoint.get -> System.Net.IPEndPoint!
+Tralys.Networking.WebSockets.WebSocketListener.WebSocketListener(Tralys.Networking.NetServer! server, Tralys.Networking.WebSockets.WebSocketListenerOptions! options) -> void
+Tralys.Networking.WebSockets.WebSocketListenerOptions
+Tralys.Networking.WebSockets.WebSocketListenerOptions.<Clone>$() -> Tralys.Networking.WebSockets.WebSocketListenerOptions!
+Tralys.Networking.WebSockets.WebSocketListenerOptions.AllowedOrigins.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
+Tralys.Networking.WebSockets.WebSocketListenerOptions.AllowedOrigins.init -> void
+Tralys.Networking.WebSockets.WebSocketListenerOptions.Equals(Tralys.Networking.WebSockets.WebSocketListenerOptions? other) -> bool
+Tralys.Networking.WebSockets.WebSocketListenerOptions.Listen.get -> System.Net.IPEndPoint!
+Tralys.Networking.WebSockets.WebSocketListenerOptions.Listen.init -> void
+Tralys.Networking.WebSockets.WebSocketListenerOptions.MostOpening.get -> int
+Tralys.Networking.WebSockets.WebSocketListenerOptions.MostOpening.init -> void
+Tralys.Networking.WebSockets.WebSocketListenerOptions.Path.get -> string!
+Tralys.Networking.WebSockets.WebSocketListenerOptions.Path.init -> void
+Tralys.Networking.WebSockets.WebSocketListenerOptions.TrustsForwardedFor.get -> bool
+Tralys.Networking.WebSockets.WebSocketListenerOptions.TrustsForwardedFor.init -> void
+Tralys.Networking.WebSockets.WebSocketListenerOptions.WebSocketListenerOptions() -> void
+override Tralys.Networking.WebSockets.WebSocketListenerOptions.Equals(object? obj) -> bool
+override Tralys.Networking.WebSockets.WebSocketListenerOptions.GetHashCode() -> int
+override Tralys.Networking.WebSockets.WebSocketListenerOptions.ToString() -> string!
+static Tralys.Networking.WebSockets.WebSocketClient.Over(Tralys.Networking.NetClientOptions! options, System.Uri! server) -> Tralys.Networking.NetClientOptions!
+static Tralys.Networking.WebSockets.WebSocketListenerOptions.operator !=(Tralys.Networking.WebSockets.WebSocketListenerOptions? left, Tralys.Networking.WebSockets.WebSocketListenerOptions? right) -> bool
+static Tralys.Networking.WebSockets.WebSocketListenerOptions.operator ==(Tralys.Networking.WebSockets.WebSocketListenerOptions? left, Tralys.Networking.WebSockets.WebSocketListenerOptions? right) -> bool
