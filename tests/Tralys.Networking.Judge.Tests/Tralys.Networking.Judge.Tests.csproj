@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Tralys.Networking/Tralys.Networking.csproj" />
+    <Compile
+      Include="../../src/Tralys.Networking.Testing/SimRandom.cs"
+      Link="Shared/SimRandom.cs"
+    />
+    <Compile Include="../Tralys.Networking.Tests/Engine/End.cs" Link="Shared/End.cs" />
+    <Compile
+      Include="../Tralys.Networking.Tests/Engine/ScriptedPeer.cs"
+      Link="Shared/ScriptedPeer.cs"
+    />
+    <Compile
+      Include="../Tralys.Networking.Tests/Records/RecordEnd.cs"
+      Link="Shared/RecordEnd.cs"
+    />
+    <Compile
+      Include="../Tralys.Networking.Tests/Boundary/PoisoningPool.cs"
+      Link="Shared/PoisoningPool.cs"
+    />
+  </ItemGroup>
+
+  <Target
+    Name="BuildJudge"
+    BeforeTargets="CoreCompile"
+    Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+    Inputs="Native/judge.c;Native/qmux.c;Native/build.sh"
+    Outputs="../../artifacts/judge/libjudge.so;../../artifacts/judge/libqmux.so"
+  >
+    <Exec Command="Native/build.sh" />
+  </Target>
+
+  <Target
+    Name="CopyJudge"
+    AfterTargets="CopyFilesToOutputDirectory"
+    Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+  >
+    <Copy
+      SourceFiles="../../artifacts/judge/libjudge.so;../../artifacts/judge/libqmux.so"
+      DestinationFolder="$(OutDir)"
+      SkipUnchangedFiles="true"
+    />
+  </Target>
+</Project>

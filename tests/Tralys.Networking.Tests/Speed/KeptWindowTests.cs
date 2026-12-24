@@ -1,0 +1,124 @@
+using Tralys.Networking.Packets;
+using Tralys.Networking.Speed;
+
+namespace Tralys.Networking.Tests.Speed;
+
+public class KeptWindowTests
+{
+    const long Ms = Micros.Millisecond;
+    const long RoundTripTime = 100 * Ms;
+
+    readonly KeptWindow kept = new();
+    long now = Micros.Second;
+    long number;
+
+    public KeptWindowTests() => Hear(new RoundTrip(), RoundTripTime);
+
+    void Hear(RoundTrip roundTrip, long sample)
+    {
+        roundTrip.TryAdd(0, sample, 0, now);
+        kept.OnRoundTrip(roundTrip, now);
+    }
+
+    SettledPacket Packet() => new(number++, now, ShortPacket.Datagram);
+
+    void Lose(int count, long every)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            now += every;
+            kept.OnLost([Packet()], now);
+        }
+    }
+
+    void Acknowledge(int count, long every)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            now += every;
+            kept.OnAcknowledged([Packet()]);
+        }
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: how long a policer is waited for after a move has nothing to do with the round trip of the network it left"
+    )]
+    public async Task PolicedAfterMoving()
+    {
+        var roundTrip = new RoundTrip();
+        Hear(roundTrip, 2 * Micros.Second);
+        kept.Reset(now);
+        Lose(10, 90 * Ms);
+        var policed = kept.Floor(now);
+        roundTrip.Restart(0);
+        now += 10 * Micros.Second;
+        Hear(roundTrip, RoundTripTime);
+
+        await Assert.That(policed).IsEqualTo(0);
+        await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: the floor is back as soon as what looked like a policer turns up, though one of $count is really lost: $lost"
+    )]
+    [Arguments(9, -1)]
+    [Arguments(20, 9)]
+    public async Task KeptAgain(int count, int lost)
+    {
+        Lose(count, 50 * Ms);
+        var policed = kept.Floor(now);
+        for (var i = 0; i < count; i++)
+            if (i != lost)
+                kept.OnFound(number - count + i);
+
+        await Assert.That(policed).IsEqualTo(0);
+        await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a packet out of order after a policer's losses does not end the wait, whether it was taken for one more of them or not: $isOneMore"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task StaysPoliced(bool isOneMore)
+    {
+        Lose(7, 110 * Ms);
+        Acknowledge(isOneMore ? 30 : 100, 13 * Ms);
+        kept.OnLost([Packet()], now);
+        kept.OnFound(number - 1);
+
+        await Assert.That(kept.Floor(now)).IsEqualTo(0);
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a policer's wait outlasts packets out of order that pass for another policer, though its losses are no longer among the last 100"
+    )]
+    public async Task StaysPolicedByTheEarlier()
+    {
+        Lose(7, 110 * Ms);
+        Acknowledge(100, 13 * Ms);
+        Lose(7, 110 * Ms);
+        for (var late = number - 7; late < number; late++)
+            kept.OnFound(late);
+        var policed = kept.Floor(now);
+        now += 6 * Micros.Second;
+
+        await Assert.That(policed).IsEqualTo(0);
+        await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a loss counts towards a policer for a second, however few packets followed"
+    )]
+    public async Task Forgets()
+    {
+        Lose(20, 2 * RoundTripTime);
+
+        await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
+    }
+}

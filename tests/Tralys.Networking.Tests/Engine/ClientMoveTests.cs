@@ -1,0 +1,205 @@
+using System.Buffers.Binary;
+using Tralys.Networking.Boundary;
+using Tralys.Networking.Packets;
+using Tralys.Networking.Paths;
+
+namespace Tralys.Networking.Tests.Engine;
+
+public class ClientMoveTests
+{
+    const long Ms = Micros.Millisecond;
+
+    readonly CountedSockets sockets = new();
+    readonly End end;
+    readonly ScriptedPeer peer;
+
+    public ClientMoveTests() =>
+        (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: false) { Sockets = sockets });
+
+    [Test]
+    [DisplayName(
+        "M1, M2, M8: a client that wins a path stays silent until something sent there is acknowledged, and fills its packets until one arrives"
+    )]
+    public async Task Moves()
+    {
+        end.Append(new byte[10]);
+        var before = peer.Read(0).Single().Number;
+        var (asked, question) = peer.RunUntil(packet => packet.To.Socket == 1);
+        peer.From = new Route(default, 1);
+        peer.Send($"1b {question.Frames[0].Values[0]:x16}", asked + (40 * Ms));
+        var isMoved = end.Core.Active.Socket == 1;
+        var guess = end.Core.Recovery.RoundTrip.Smoothed;
+        var after = peer.Read(asked + (40 * Ms));
+        peer.Ack(asked + (50 * Ms), (before, before));
+        var isStillSilent = end.Core.IsSilent && !end.Core.Recovery.RoundTrip.IsMeasured;
+        var useful = after.Last(packet => packet.IsEliciting);
+        peer.Ack(asked + (90 * Ms), (useful.Number, useful.Number));
+        end.Append(new byte[10]);
+        var settled = peer.Read(asked + (100 * Ms)).Last(packet => packet.Stream is not null);
+
+        await Assert.That(isMoved).IsTrue();
+        await Assert.That(guess).IsEqualTo(40 * Ms);
+        await Assert.That(isStillSilent).IsTrue();
+        await Assert
+            .That(
+                after
+                    .Where(packet => packet.IsEliciting)
+                    .All(packet => packet.Size == ShortPacket.Datagram)
+            )
+            .IsTrue();
+        await Assert.That(after.Exists(packet => packet.Has(FrameType.PathChallenge))).IsTrue();
+        await Assert.That(end.Core.IsSilent).IsFalse();
+        await Assert.That(end.Core.Recovery.RoundTrip.Latest).IsEqualTo(50 * Ms);
+        await Assert.That(settled.Size).IsLessThan(200);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §9: a client whose choice has not been answered looks for no other path, whatever its device reports and however long it hears nothing"
+    )]
+    public async Task NotBeforeOpen()
+    {
+        var (dialling, other) = ScriptedPeer.With(
+            new EndSetup(IsServer: false) { Sockets = sockets, Dials = true }
+        );
+        other.Prove(0);
+        dialling.Core.TryChoose(0);
+        var asked = other.Read(0).Count(packet => packet.Has(FrameType.Ping));
+        dialling.Core.OnNetworkChanged(0);
+        other.Run(10 * Micros.Second);
+
+        await Assert.That(asked).IsEqualTo(1);
+        await Assert.That(sockets.Opened).IsEqualTo(0);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §9.3.3: a client asked on the path in use answers with more than a probe"
+    )]
+    public async Task AnswersOnTheActivePath()
+    {
+        peer.Send("1a 0102030405060708", 0);
+        var answer = peer.Read(0).First(packet => packet.Has(FrameType.PathResponse));
+
+        await Assert.That(answer.Has(FrameType.Ping)).IsTrue();
+        await Assert.That(answer.Size).IsEqualTo(ShortPacket.Datagram);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: once silent, another report opens a socket at once, a second after the last at the soonest, and older acks count no more"
+    )]
+    public async Task ReportedAgain()
+    {
+        end.Append(new byte[10]);
+        var before = peer.Read(0).Single().Number;
+        var (silentAt, _) = peer.RunUntil(packet => packet.To.Socket == 1);
+        var reportedAt = silentAt + (300 * Ms);
+        end.Core.OnNetworkChanged(reportedAt);
+        peer.Ack(reportedAt, (before, before));
+        var isStillSilent = end.Core.IsSilent;
+        var (openedAt, _) = peer.RunUntil(packet => packet.To.Socket == 2);
+        var lateReport = openedAt + (3_500 * Ms);
+        peer.Run(lateReport);
+        var known = sockets.Opened;
+        end.Core.OnNetworkChanged(lateReport);
+        var next = end.Core.Deadline(lateReport);
+        end.Core.OnDeadline(lateReport);
+
+        await Assert.That(isStillSilent).IsTrue();
+        await Assert.That(openedAt - silentAt).IsEqualTo(Micros.Second);
+        await Assert.That(next).IsLessThanOrEqualTo(lateReport);
+        await Assert.That(sockets.Opened).IsEqualTo(known + 1);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §5.1.1 and §5.1.2: ids retired by the frame that brings a new one do not count, and no searched path goes on using them"
+    )]
+    public async Task RetiredWhileSearching()
+    {
+        const string token = "00000000000000000000000000000000";
+        end.Append(new byte[10]);
+        peer.Read(0);
+        var (now, _) = peer.RunUntil(packet => packet.To.Socket == 1);
+        var used = new HashSet<ulong?>();
+        for (var sequence = 21; sequence < 42; sequence++)
+        {
+            peer.Send($"18 {sequence:x2} 15 08 {0xA0 + sequence:x16} {token}", now);
+            used.Add(end.IdOn(new Route(default, 1)));
+            used.Add(end.ActiveId);
+        }
+        var closed = end.Core.ClosedWith;
+        peer.RunUntil(packet => packet.To.Socket == 2);
+        var idOnNext = end.IdOn(new Route(default, 2));
+
+        await Assert.That(closed).IsNull();
+        await Assert.That(End.FirstIds.Any(id => used.Contains(id))).IsFalse();
+        await Assert.That(idOnNext).IsNotNull();
+        await Assert.That(used.Contains(idOnNext)).IsFalse();
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: a client short of ids that gets new ones tries the next path a second after the last, not as late as the shortage had it wait"
+    )]
+    public async Task NewIdsEndTheWait()
+    {
+        const int spent = 19;
+        end.Append(new byte[10]);
+        var before = peer.Read(0).Single().Number;
+        for (var i = 0; i < spent; i++)
+        {
+            end.Core.OnNetworkChanged(i * Micros.Second);
+            peer.Read(i * Micros.Second);
+        }
+        var openedAt = (spent - 1) * Micros.Second;
+        var opened = sockets.Opened;
+        peer.Ack(openedAt, (before, before));
+        end.Core.OnNetworkChanged(openedAt);
+        for (var sequence = 21; sequence < 21 + spent; sequence++)
+            peer.Send(
+                $"18 {sequence:x2} 00 08 {0xA0 + sequence:x16} 00000000000000000000000000000000",
+                openedAt
+            );
+        end.Core.OnDeadline(openedAt + Micros.Second);
+
+        await Assert.That(opened).IsEqualTo(spent);
+        await Assert.That(sockets.Opened).IsEqualTo(spent + 1);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §9.5, C3: a goodbye that answers on a path being tried carries that path's id, whoever closed: $isOurs"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task GoodbyeOnATriedPath(bool isOurs)
+    {
+        end.Append(new byte[10]);
+        peer.Read(0);
+        var (now, _) = peer.RunUntil(packet => packet.To.Socket == 1);
+        var tried = new Route(default, 1);
+        var target = new byte[ShortPacket.Datagram];
+        var answered = tried;
+        if (isOurs)
+        {
+            end.Close(CloseWord.Abort(7));
+            peer.Read(now);
+            using var closed =
+                end.Core.TakeClosed(now) ?? throw new InvalidOperationException("nothing left");
+            closed.OnPacket(peer.Seal([(byte)FrameType.Ping]), tried, target);
+        }
+        else
+        {
+            peer.From = tried;
+            peer.Send("1d 07 00", now);
+            end.Core.Write(target, now, out answered);
+        }
+
+        await Assert.That(answered).IsEqualTo(tried);
+        await Assert
+            .That(BinaryPrimitives.ReadUInt64BigEndian(target.AsSpan(1)))
+            .IsEqualTo(end.IdOn(tried) ?? 0);
+    }
+}

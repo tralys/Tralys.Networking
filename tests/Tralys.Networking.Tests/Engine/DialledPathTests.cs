@@ -1,0 +1,100 @@
+using Tralys.Networking.Paths;
+using Tralys.Networking.Testing;
+
+namespace Tralys.Networking.Tests.Engine;
+
+public class DialledPathTests
+{
+    const long Second = Micros.Second;
+
+    readonly CountedSockets sockets = new();
+    readonly SilenceMeter silence = new(0, isServer: false);
+
+    ClientPaths Paths(long? dialsFrom = null) =>
+        new(
+            sockets,
+            new HeldIds(End.FirstIds),
+            silence,
+            0,
+            false,
+            new SimRandom(1).Fill,
+            dialsFrom
+        );
+
+    static long Asked(ClientPaths paths, long now) =>
+        paths.TryTake(0, now, out var packet) && packet.Challenge is { } challenge
+            ? challenge
+            : throw new InvalidOperationException("nothing was asked");
+
+    [Test]
+    [DisplayName(
+        "S2: an ack that comes before the answer to a dial's challenge does not end the dial"
+    )]
+    public async Task HeardWhileDialling()
+    {
+        var paths = Paths(dialsFrom: 0);
+        var challenge = Asked(paths, 0);
+        paths.OnHeard();
+        var isAsking = paths.Deadline(0) < Micros.Never;
+        var answered = paths.OnAnswer(challenge, 0, 40 * Micros.Millisecond);
+
+        await Assert.That(isAsking).IsTrue();
+        await Assert.That(answered?.IsFirst).IsTrue();
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: the next path is tried 8 s after a win at the latest, however late the answer came"
+    )]
+    public async Task LateWin()
+    {
+        var paths = Paths();
+        paths.OnSilent(0);
+        paths.OnAnswer(Asked(paths, 0), 0, 6 * Second);
+
+        await Assert.That(paths.Deadline(6 * Second)).IsEqualTo(14 * Second);
+    }
+
+    [Test]
+    [DisplayName("M2: a device that flaps while its path still answers opens one socket a second")]
+    public async Task Flaps()
+    {
+        var paths = Paths();
+        for (var now = 0L; now < Second; now += 100 * Micros.Millisecond)
+        {
+            paths.OnSilent(now);
+            paths.OnHeard();
+        }
+        paths.OnSilent(Second - 1);
+        var early = sockets.Opened;
+        var next = paths.Deadline(0);
+        paths.OnTime(0, Second);
+
+        await Assert.That(early).IsEqualTo(1);
+        await Assert.That(next).IsEqualTo(Second);
+        await Assert.That(sockets.Opened).IsEqualTo(2);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: a device that flaps every second, and gets no new ids though acks still come for 30 s, still has one for the network it settles on"
+    )]
+    public async Task FlapsWithoutNewIds()
+    {
+        var paths = Paths();
+        silence.Declare(0);
+        paths.OnSilent(0);
+        for (var now = 0L; now < 30 * Second; now += Second)
+        {
+            silence.OnHeardElsewhere(now);
+            paths.OnSilent(now);
+            paths.OnTime(0, now);
+        }
+        var before = sockets.Kept;
+        paths.OnSilent(30 * Second);
+        for (var now = 30 * Second; now < 45 * Second; now += Second)
+            paths.OnTime(0, now);
+
+        await Assert.That(sockets.Kept).IsGreaterThan(before);
+    }
+}

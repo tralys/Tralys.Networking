@@ -1,0 +1,125 @@
+using Tralys.Networking.Dialling;
+using Tralys.Networking.Packets;
+using Tralys.Networking.Paths;
+using Tralys.Networking.Testing;
+using Tralys.Networking.Tests.Engine;
+
+namespace Tralys.Networking.Tests.Dialling;
+
+public class PrologueTests
+{
+    const string Hello =
+        "54524c59 01 01 0021"
+        + "0001 00200000 0005 312e322e33 01 1122334455667788 0009 6170702062797465 73";
+    const string Refuse = "54524c59 01 03 000d" + "00000007 0007 6f6c64 20c3a9 21";
+
+    static Reading Read(string hex, out PrologueKind kind, out byte[] body, int piece = 1)
+    {
+        using var reader = new PrologueReader();
+        var reading = Reading.NeedsMore;
+        var bytes = ScriptedPeer.Hex(hex);
+        for (var at = 0; at < bytes.Length && reading == Reading.NeedsMore; at += piece)
+        {
+            ReadOnlySpan<byte> part = bytes.AsSpan(at, Math.Min(piece, bytes.Length - at));
+            reading = reader.Read(ref part);
+        }
+        kind = reader.Kind;
+        body = reading == Reading.Message ? reader.Body.ToArray() : [];
+        return reading;
+    }
+
+    [Test]
+    [DisplayName("§3.1: Hello and Refuse are these bytes for ever, and may grow at the end")]
+    public async Task ForEver()
+    {
+        var hello = Prologue.Write(
+            new Hello(1, 2_097_152, "1.2.3", [0x1122_3344_5566_7788], "app bytes"u8.ToArray())
+        );
+        var refuse = Prologue.Write(new Refusal(7, "old é!"));
+        Read(Hello.Replace("0021", "0024") + "abcdef", out _, out var longer);
+        var fromLonger = Prologue.ReadHello(longer);
+        Read(Refuse.Replace("000d", "000e") + "ff", out _, out longer);
+
+        await Assert.That(Convert.ToHexStringLower(hello)).IsEqualTo(Hello.Replace(" ", ""));
+        await Assert.That(Convert.ToHexStringLower(refuse)).IsEqualTo(Refuse.Replace(" ", ""));
+        await Assert.That(fromLonger?.BuildId).IsEqualTo("1.2.3");
+        await Assert.That(fromLonger?.Application).IsEquivalentTo("app bytes"u8.ToArray());
+        await Assert.That(Prologue.ReadRefusal(longer)).IsEqualTo(new Refusal(7, "old é!"));
+    }
+
+    [Test]
+    [DisplayName("§3.1: $what closes the link")]
+    [Arguments("another magic", "54524c58 01 01 0000")]
+    [Arguments("another format", "54524c59 02 01 0000")]
+    [Arguments("an unknown kind", "54524c59 01 06 0000")]
+    [Arguments("a body past its limit", "54524c59 01 01 1001")]
+    [Arguments("a choice of two bytes", "54524c59 01 04 0002")]
+    public async Task Broken(string what, string hex) =>
+        await Assert.That(Read(hex, out _, out _)).IsEqualTo(Reading.Broken);
+
+    [Test]
+    [DisplayName("§3.1: a Hello cut anywhere in its body is refused, not misread")]
+    public async Task CutShort()
+    {
+        Read(Hello, out _, out var body);
+        var read = Enumerable
+            .Range(0, body.Length)
+            .Where(length => Prologue.ReadHello(body.AsSpan(0, length)) is not null);
+
+        await Assert.That(read).IsEmpty();
+    }
+
+    [Test]
+    [DisplayName(
+        "§3.1, S8: a Welcome carries fresh secrets, one for each direction, that open each other's packets"
+    )]
+    public async Task Welcomes()
+    {
+        ulong[] ids = [.. Enumerable.Range(1, HeldIds.Limit).Select(i => (ulong)i)];
+        var entropy = new EntropySource(new SimRandom(1).Fill);
+        var message = Prologue.Write(1, 65_536, 5_000, ids, entropy, out var kept);
+        var other = Prologue.Write(1, 65_536, 5_000, ids, entropy, out _);
+        Read(Convert.ToHexString(message), out var kind, out var body, piece: 7);
+        var welcome = Prologue.ReadWelcome(body);
+        var up = Sealed(welcome?.Udp?.ClientSecret);
+        var down = Sealed(kept?.ServerSecret);
+        var ofClient = kept?.ClientSecret.Open(false);
+        var ofServer = welcome?.Udp?.ServerSecret.Open(false);
+        var isDownOpenToClientKey = Open(ofClient, down);
+        var isUpOpen = Open(ofClient, up);
+        var isDownOpen = Open(ofServer, down);
+
+        await Assert.That(kind).IsEqualTo(PrologueKind.Welcome);
+        await Assert.That(welcome?.Udp?.Ids).IsEquivalentTo(ids);
+        await Assert.That(welcome?.Udp?.Port).IsEqualTo((ushort)5_000);
+        await Assert.That((isUpOpen, isDownOpen)).IsEqualTo((Opening.Genuine, Opening.Genuine));
+        await Assert.That(isDownOpenToClientKey).IsEqualTo(Opening.Forged);
+        await Assert.That(body.All(one => one == 0)).IsTrue();
+        await Assert.That(message.AsSpan(^64..).SequenceEqual(other.AsSpan(^64..))).IsFalse();
+
+        static byte[] Sealed(PacketSecret? secret)
+        {
+            var packet = new byte[60];
+            packet[0] = 0x43;
+            secret?.Seal().Seal(packet, 1, 4, 0);
+            return packet;
+        }
+
+        static Opening? Open(PacketOpener? opener, byte[] packet) =>
+            opener?.Open(packet.ToArray(), 1, out _, out _);
+    }
+
+    [Test]
+    [DisplayName("§3.1: what follows a message is left for the stream")]
+    public async Task LeavesTheRest()
+    {
+        using var reader = new PrologueReader();
+        ReadOnlySpan<byte> bytes = [.. Prologue.WriteStarted(), 1, 2, 3];
+        var reading = reader.Read(ref bytes);
+        var left = bytes.Length;
+
+        await Assert
+            .That((reading, reader.Kind, left))
+            .IsEqualTo((Reading.Message, PrologueKind.Started, 3));
+    }
+}
