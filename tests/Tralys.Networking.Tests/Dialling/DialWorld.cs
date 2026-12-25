@@ -16,6 +16,9 @@ sealed record DialSetup(ulong Seed)
     public bool PassesUp { get; init; } = true;
     public bool PassesDown { get; init; } = true;
     public int LossPercent { get; init; }
+
+    // A bit for each UDP packet, whichever way it goes, from the lowest on: those set are lost.
+    public uint Lost { get; init; }
     public long CutAt { get; init; } = Micros.Never;
     public bool OffersUdp { get; init; } = true;
     public Refusal? Refusal { get; init; }
@@ -33,6 +36,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
     readonly Side[] sides = [new(), new()];
     readonly SimClock.Alarm[] alarms;
     readonly ulong[] ids = [.. Enumerable.Range(1, HeldIds.Limit).Select(i => (ulong)i)];
+    uint lost;
 
     // Everything one end has: its loop, the link's two sides and where its TLS bytes are.
     public sealed class Side
@@ -58,6 +62,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
     public DialWorld(DialSetup setup)
     {
         this.setup = setup;
+        lost = setup.Lost;
         rng = new SimRandom(setup.Seed);
         ServerDial = new ServerDial(this, Server.Worker, 0);
         ClientDial = new ClientDial(
@@ -272,6 +277,10 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
     void SendPacket(byte[] packet, bool isServer)
     {
         BytesToClient += isServer ? packet.Length : 0;
+        var isLost = (lost & 1) != 0;
+        lost >>= 1;
+        if (isLost)
+            return;
         if (!(isServer ? setup.PassesDown : setup.PassesUp) || rng.Chance(setup.LossPercent))
             return;
         Clock.After(setup.Delay + rng.Below((int)(3 * Ms)), () => HearPacket(packet, !isServer));

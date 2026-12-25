@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Speed;
 using Tralys.Networking.Testing;
+using Tralys.Networking.Tests;
 using Tralys.Networking.Tests.Engine;
 
 namespace Tralys.Networking.Judge.Tests;
@@ -17,11 +18,6 @@ public class JudgeTests
     static readonly byte[][] letters = [.. Enumerable.Range(0, 100).Select(i => new[] { (byte)i })];
     static readonly byte[] stream = [.. letters.SelectMany(letter => new byte[] { 1, letter[0] })];
 
-    public static int Scale { get; } =
-        int.TryParse(Environment.GetEnvironmentVariable("TRALYS_SEEDS"), out var seeds)
-            ? Math.Max(1, seeds / 1_000)
-            : 1;
-
     static readonly Lazy<(double MeanDelay, ConcurrentQueue<string> Failures)> yardstick = new(() =>
     {
         var failures = new ConcurrentQueue<string>();
@@ -30,20 +26,21 @@ public class JudgeTests
 
     static double MeanDelay(Pairing pairing, bool moves, ConcurrentQueue<string> failures)
     {
-        var outcomes = new Outcome[500 * Scale];
+        var seeds = Seeds.Scaled(500);
+        var outcomes = new Outcome[seeds.Length];
         Parallel.For(
             0,
-            outcomes.Length,
+            seeds.Length,
             fourAtOnce,
-            seed =>
+            index =>
             {
                 try
                 {
-                    outcomes[seed] = new Link((ulong)seed, pairing, moves).Run();
+                    outcomes[index] = new Link(seeds[index], pairing, moves).Run();
                 }
                 catch (Exception thrown)
                 {
-                    failures.Enqueue($"{pairing} seed {seed}: {thrown.Message}");
+                    failures.Enqueue($"{pairing} seed {seeds[index]}: {thrown.Message}");
                 }
             }
         );
@@ -90,23 +87,22 @@ public class JudgeTests
     {
         var differences = new ConcurrentQueue<string>();
         var closed = 0;
-        var sequences = 10_000 * Scale;
-        Parallel.For(
-            0,
-            sequences,
+        var seeds = Seeds.Scaled(10_000);
+        Parallel.ForEach(
+            seeds,
             fourAtOnce,
             seed =>
             {
-                var (ours, theirs, sent) = Answers(new SimRandom((ulong)seed));
+                var (ours, theirs, sent) = Answers(new SimRandom(seed));
                 if (ours.StartsWith("closes", StringComparison.Ordinal))
                     Interlocked.Increment(ref closed);
                 if (ours != theirs)
-                    differences.Enqueue($"[{sent}] ours {ours}, theirs {theirs}");
+                    differences.Enqueue($"seed {seed}: [{sent}] ours {ours}, theirs {theirs}");
             }
         );
 
         await Assert.That(differences).IsEmpty();
-        await Assert.That(closed).IsBetween(sequences / 4, sequences * 3 / 4);
+        await Assert.That(closed).IsBetween(seeds.Length / 4, seeds.Length * 3 / 4);
     }
 
     static (string Ours, string Theirs, string Sent) Answers(SimRandom rng)

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Numerics;
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Dialling;
 using Tralys.Networking.Packets;
@@ -87,6 +88,29 @@ public class DialTests
             await Assert
                 .That(reached[ClientDial.Stage.OnUdp])
                 .IsGreaterThanOrEqualTo(loss == 0 ? 430 : 320);
+    }
+
+    [Test]
+    [DisplayName(
+        "S2-S4: whichever of its first eight UDP packets are lost, both ends of a login agree, and each costs the client no more than the wait for its next challenge"
+    )]
+    public async Task LostPackets()
+    {
+        const long unhindered = 300;
+        long[] asksAt = [0, 100, 300, 700, 1_200, 1_700, 2_200, 2_700];
+        var wrong = new List<string>();
+        for (var lost = 0U; lost < 1 << asksAt.Length; lost++)
+        {
+            var world = Run(new DialSetup(lost + 1) { Lost = lost });
+            var count = BitOperations.PopCount(lost);
+            var latest = count < asksAt.Length ? asksAt[count] + unhindered : Micros.Never;
+            if (Judge(world) is { } what)
+                wrong.Add($"without packets {lost:b8}: {what}");
+            else if (world.ReadyAt / Ms > latest)
+                wrong.Add($"without packets {lost:b8}: up after {world.ReadyAt / Ms} ms");
+        }
+
+        await Assert.That(wrong).IsEmpty();
     }
 
     [Test]

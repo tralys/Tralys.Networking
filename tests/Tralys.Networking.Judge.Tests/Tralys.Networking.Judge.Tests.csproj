@@ -10,6 +10,7 @@
       Include="../../src/Tralys.Networking.Testing/SimRandom.cs"
       Link="Shared/SimRandom.cs"
     />
+    <Compile Include="../Tralys.Networking.Tests/Seeds.cs" Link="Shared/Seeds.cs" />
     <Compile Include="../Tralys.Networking.Tests/Engine/End.cs" Link="Shared/End.cs" />
     <Compile
       Include="../Tralys.Networking.Tests/Engine/ScriptedPeer.cs"

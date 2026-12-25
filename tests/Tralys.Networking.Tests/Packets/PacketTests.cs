@@ -185,14 +185,15 @@ public class PacketTests
     }
 
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName(
         "H1: the window says what a list of every number seen would, however far it jumps"
     )]
     public async Task WindowMatchesAList()
     {
         const int size = 8192;
-        var wrong = 0;
-        for (var seed = 1UL; seed <= 50; seed++)
+        var wrong = new List<string>();
+        foreach (var seed in Seeds.Scaled(50, usuallyFrom: 1))
         {
             var rng = new SimRandom(seed);
             var window = new ReplayWindow();
@@ -204,7 +205,8 @@ public class PacketTests
                     ? largest + 1 + rng.Below(rng.Chance(10) ? 2 * size : 100)
                     : Math.Max(0, largest - rng.Below(size + 100));
                 var isNew = number > largest - size && !seen.Contains(number);
-                wrong += window.IsNew(number) == isNew ? 0 : 1;
+                if (window.IsNew(number) != isNew)
+                    wrong.Add($"seed {seed}: {number} after {largest}");
                 if (!isNew)
                     continue;
                 window.Mark(number);
@@ -213,7 +215,7 @@ public class PacketTests
             }
         }
 
-        await Assert.That(wrong).IsEqualTo(0);
+        await Assert.That(wrong).IsEmpty();
     }
 
     [Test]

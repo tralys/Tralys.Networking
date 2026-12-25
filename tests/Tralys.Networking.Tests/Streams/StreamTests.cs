@@ -6,8 +6,6 @@ namespace Tralys.Networking.Tests.Streams;
 
 public class StreamTests
 {
-    const int Seeds = 500;
-
     [Test]
     [DisplayName(
         "However many messages wait for the loop, none is said to have come later than it did"
@@ -63,15 +61,17 @@ public class StreamTests
     }
 
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName("RFC 9000 §2.2: Appended bytes arrive once and in order, every seed")]
     public async Task EverySeed()
     {
+        var seeds = Seeds.Scaled(500);
         var failures = new List<string>();
         var delivered = 0;
         var refused = 0;
-        for (var seed = 0; seed < Seeds; seed++)
+        foreach (var seed in seeds)
         {
-            var stream = new LossyStream((ulong)seed);
+            var stream = new LossyStream(seed);
             try
             {
                 stream.Run(400);
@@ -85,7 +85,7 @@ public class StreamTests
         }
 
         await Assert.That(failures).IsEmpty();
-        await Assert.That(delivered).IsGreaterThan(Seeds);
+        await Assert.That(delivered).IsGreaterThan(seeds.Length);
         await Assert.That(refused).IsGreaterThan(0);
     }
 

@@ -12,32 +12,28 @@ public class EngineTests
     const long Ms = Micros.Millisecond;
     const string Ping = "01";
 
-    static readonly int seeds = int.TryParse(
-        Environment.GetEnvironmentVariable("TRALYS_SEEDS"),
-        out var count
-    )
-        ? count
-        : 1_000;
-
     // Beyond the first thousand, and each has shown a fault that those did not.
-    static readonly int[] onceWrong = [4_014, 4_043, 4_157, 5_466];
+    static readonly ulong[] onceWrong = [4_014, 4_043, 4_157, 5_466];
 
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName(
         "RFC 9000 §2.2: Every message arrives once and in order through loss, delay, copies, damage and blackouts"
     )]
     public async Task EverySeed()
     {
+        var seeds = Seeds.Range(Seeds.Count);
         var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var (lost, wronglyLost) = (0L, 0L);
         Parallel.For(
             0,
-            seeds,
+            seeds.Length,
             new ParallelOptions { MaxDegreeOfParallelism = 4 },
             index =>
             {
-                var seed = index < onceWrong.Length ? onceWrong[index] : index;
-                var pair = new LossyPair((ulong)seed);
+                var seed =
+                    Seeds.AreUsual && index < onceWrong.Length ? onceWrong[index] : seeds[index];
+                var pair = new LossyPair(seed);
                 try
                 {
                     pair.Run();
@@ -52,7 +48,7 @@ public class EngineTests
         );
 
         await Assert.That(failures).IsEmpty();
-        await Assert.That(lost).IsGreaterThan(seeds);
+        await Assert.That(lost).IsGreaterThan(seeds.Length);
         await Assert.That(wronglyLost).IsGreaterThan(0);
     }
 
@@ -942,6 +938,7 @@ public class EngineTests
     }
 
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName(
         "Damaged packets, random frames under valid keys, late packets and acks of any kind never throw or spin"
     )]
@@ -967,10 +964,28 @@ public class EngineTests
             "1d 05 00",
         ];
         byte[][] valid = [.. written.Select(ScriptedPeer.Hex)];
+        var seeds = Seeds.Scaled(10_000);
+        var failures = new List<string>();
         var (survived, forged) = (0, 0L);
-        for (var i = 0; i < 10_000; i++)
+        foreach (var seed in seeds)
         {
-            var rng = new SimRandom((ulong)i);
+            try
+            {
+                Run(seed);
+            }
+            catch (Exception thrown)
+            {
+                failures.Add($"seed {seed}: {thrown.Message}");
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(survived).IsBetween(seeds.Length / 20, seeds.Length * 19 / 20);
+        await Assert.That(forged).IsGreaterThan(seeds.Length);
+
+        void Run(ulong seed)
+        {
+            var rng = new SimRandom(seed);
             var (end, peer) = ScriptedPeer.With(
                 new EndSetup(IsServer: true)
                 {
@@ -1021,16 +1036,13 @@ public class EngineTests
                     if (end.Core.Deadline(now) > now)
                         break;
                     if (rounds == 5)
-                        throw new InvalidOperationException($"run {i} spins at step {step}");
+                        throw new InvalidOperationException($"spins at step {step}");
                     end.Core.OnDeadline(now);
                 }
             }
             survived += !end.Core.IsOver ? 1 : 0;
             forged += end.Core.Forgeries;
         }
-
-        await Assert.That(survived).IsBetween(500, 9_500);
-        await Assert.That(forged).IsGreaterThan(10_000);
 
         byte[] Frames(SimRandom rng) =>
             [

@@ -121,4 +121,23 @@ public class KeptWindowTests
 
         await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
     }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a route that gets longer for good passes for a queue for 10 s, and then has the floor of its own round trip"
+    )]
+    public async Task LongerRoute()
+    {
+        var roundTrip = new RoundTrip();
+        var floors = new List<long>();
+        for (var second = 0; second < 12; second++)
+        {
+            for (var i = 0; i < 10; i++, now += 100 * Ms)
+                Hear(roundTrip, 2 * RoundTripTime);
+            floors.Add(kept.Floor(now));
+        }
+
+        await Assert.That(floors[..8].TrueForAll(floor => floor == 0)).IsTrue();
+        await Assert.That(floors[^1]).IsEqualTo(64 * ShortPacket.Datagram);
+    }
 }

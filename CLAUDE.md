@@ -11,7 +11,9 @@ What it does: `README.md`. It is also the nuget.org page of all three packages, 
 - `dotnet tool restore`, then `dotnet csharpier format <files>`. CI refuses unformatted ones.
 - The full check is the steps in `.github/workflows/ci.yml`.
 
-`TRALYS_SEEDS=20000` runs more seeds of two engines over a bad link than the usual 1,000, and in the judge tests scales their own number alike. A failure names its seed. `TRALYS_STRESS_SECONDS=60` lengthens the stress tests, 2 seconds each.
+`TRALYS_SEEDS=20000` runs more seeds of two engines over a bad link than the usual 1,000, and scales the other seeded tests, the judges' too, alike. A failure names its seed, and `TRALYS_FIRST_SEED=<seed>` has every seeded test begin there. `TRALYS_STRESS_SECONDS=60` lengthens the stress tests, 2 seconds each.
+
+`nightly.yml` sets all three, on every platform, from a first seed it draws and prints. Started by hand with `first_seed`, it repeats a night.
 
 A test that waits on sockets or the machine's clock goes in `RealTime.Group`, which runs apart from those that take every core.
 

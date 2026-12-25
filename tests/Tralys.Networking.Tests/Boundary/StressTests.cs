@@ -32,7 +32,8 @@ public class StressTests
         var failures = new ConcurrentQueue<string>();
         var (downs, evicted) = (0, 0);
         var started = Stopwatch.GetTimestamp();
-        for (var seed = 1UL; Stopwatch.GetElapsedTime(started) < duration; seed++)
+        var seed = Seeds.Range(1, usuallyFrom: 1)[0];
+        for (; Stopwatch.GetElapsedTime(started) < duration; seed++)
         {
             var session = new Session(seed, failures).Run();
             downs += session.Downs;

@@ -6,13 +6,14 @@ namespace Tralys.Networking.Tests.Udp;
 public class TimerWheelTests
 {
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName(
         "A timer goes off once, never early and at most a millisecond late, near or far, moved or not"
     )]
     public async Task MatchesAList()
     {
         var wrong = new List<string>();
-        for (var seed = 1UL; seed <= 200; seed++)
+        foreach (var seed in Seeds.Scaled(200, usuallyFrom: 1))
         {
             var rng = new SimRandom(seed);
             var now = (long)rng.Below(10_000_000);

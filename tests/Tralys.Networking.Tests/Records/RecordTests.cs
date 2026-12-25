@@ -62,11 +62,12 @@ public class RecordTests
         );
 
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName("B, F: every message arrives once and in order, wherever the link cuts the bytes")]
     public async Task Arrives()
     {
         var wrong = new List<string>();
-        for (var seed = 1UL; seed <= 300; seed++)
+        foreach (var seed in Seeds.Scaled(300, usuallyFrom: 1))
         {
             var rng = new SimRandom(seed);
             NetLimits? limits = rng.Chance(50) ? null : new NetLimits(8_192, 4_000, 60_000);

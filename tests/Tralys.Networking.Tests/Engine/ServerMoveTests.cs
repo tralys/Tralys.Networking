@@ -366,6 +366,40 @@ public class ServerMoveTests
 
     [Test]
     [DisplayName(
+        "RFC 9000 §8.2.4: M3: a new address that acknowledges a challenge and does not answer it is asked again, given up after 3 PTOs or 3 s, and asked anew once it is heard again"
+    )]
+    public async Task AcknowledgedChallenge()
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        var givenUpAt = 3 * Math.Max(end.Core.Recovery.RoundTrip.Timeout, Micros.Second);
+        var heardAgainAt = 2 * givenUpAt;
+        peer.From = At(1);
+        peer.Send([FrameType.Ping, .. new byte[1_100]], 0);
+        var asked = new List<long>();
+        for (var now = 0L; now <= heardAgainAt; now += 10 * Ms)
+        {
+            if (end.Core.Deadline(now) <= now)
+                end.Core.OnDeadline(now);
+            if (now + (10 * Ms) > heardAgainAt)
+                peer.Send([FrameType.Ping, .. new byte[1_100]], now);
+            foreach (var packet in peer.Read(now))
+            {
+                if (packet.To != At(1) || !packet.Has(FrameType.PathChallenge))
+                    continue;
+                if (asked.Count == 0)
+                    peer.Ack(now, (packet.Number, packet.Number));
+                asked.Add(now);
+            }
+        }
+
+        await Assert.That(asked.Count(at => at < givenUpAt)).IsGreaterThan(1);
+        await Assert.That(asked.Exists(at => at > givenUpAt && at < asked[^1])).IsFalse();
+        await Assert.That(asked[^1]).IsGreaterThan(heardAgainAt - (10 * Ms));
+        await Assert.That(end.Core.Active).IsEqualTo(default(Route));
+    }
+
+    [Test]
+    [DisplayName(
         "RFC 9000 §9.3: M8: a server that moved fills its packets until one arrives, and an older packet from before does not take it back"
     )]
     public async Task LatePacketFromBefore()

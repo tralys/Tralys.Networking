@@ -164,21 +164,25 @@ public class ClosingTests
 
     [Test]
     [DisplayName(
-        "C3: a goodbye nobody answers is said four times in all, and one that is answered not again"
+        "C3: a goodbye is said $repeats times more once $what has come back, and that gets no answer"
     )]
-    [Arguments(false, 3)]
-    [Arguments(true, 0)]
-    public async Task RepeatsGoodbye(bool isAnswered, int repeats)
+    [Arguments("nothing", "", 3)]
+    [Arguments("the answer", "1c 00 00 00", 0)]
+    [Arguments("the other side's own goodbye, said at the same time", "1d 05 00", 0)]
+    public async Task RepeatsGoodbye(string what, string frames, int repeats)
     {
         var closed = Closed();
         var target = new byte[ShortPacket.Datagram];
-        if (isAnswered)
-            closed.OnPacket(peer.Seal(ScriptedPeer.Hex("1c 00 00 00")), default, target);
+        var saidBack =
+            frames.Length > 0
+                ? closed.OnPacket(peer.Seal(ScriptedPeer.Hex(frames)), default, target)
+                : 0;
         var said = 0;
         for (; closed.IsTelling; said += closed.Tell(target, closed.Deadline) > 0 ? 1 : 0) { }
 
+        await Assert.That(saidBack).IsEqualTo(0);
         await Assert.That(said).IsEqualTo(repeats);
-        await Assert.That(closed.IsDone(9 * Micros.Second)).IsEqualTo(isAnswered);
+        await Assert.That(closed.IsDone(9 * Micros.Second)).IsEqualTo(repeats == 0);
     }
 
     [Test]

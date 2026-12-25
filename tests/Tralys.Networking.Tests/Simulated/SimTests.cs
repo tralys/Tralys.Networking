@@ -138,105 +138,35 @@ public class SimTests
     }
 
     [Test]
+    [Category(Seeds.Category)]
     [DisplayName(
-        "E: after 400 clients that came, moved, vanished and left, each Up had one Down and nothing is still held"
+        "B, E, F: of 400 clients that come, talk, move, lose their network, vanish and leave, each hears and is heard in order and in full, each Up has one Down, and nothing is still held"
     )]
     public async Task Soak()
     {
-        using var place = new SimPlace(
-            5,
-            options => options with { Workers = 2, UdpPorts = [0, 0] }
-        )
+        var seeds = Seeds.Scaled(1, usuallyFrom: 5);
+        var failures = new List<string>();
+        var (ups, received, timedOut) = (0, 0, 0L);
+        foreach (var seed in seeds)
         {
-            KeepsHeard = false,
-        };
-        var rng = new SimRandom(5);
-        var (ups, downs, sent, received) = (
-            new Dictionary<ConnectionId, int>(),
-            new Dictionary<ConnectionId, int>(),
-            0L,
-            0L
-        );
-        var here = new HashSet<Connection>();
-        place.OnServer = one =>
-        {
-            switch (one.Kind)
+            using var crowd = new Crowd(seed);
+            try
             {
-                case ReceivedKind.Up:
-                    ups[one.Connection.Id] = ups.GetValueOrDefault(one.Connection.Id) + 1;
-                    here.Add(one.Connection);
-                    if (rng.Chance(90))
-                        one.Connection.Admit();
-                    break;
-                case ReceivedKind.Down:
-                    downs[one.Connection.Id] = downs.GetValueOrDefault(one.Connection.Id) + 1;
-                    here.Remove(one.Connection);
-                    break;
-                case ReceivedKind.Message:
-                    received++;
-                    break;
+                crowd.Run();
             }
-        };
-        var began = 0;
-        while (began < 400)
-        {
-            if (place.Clients.Count < 25)
+            catch (Exception thrown)
             {
-                began++;
-                place.Connect(rng.Chance(50) ? wifi : mobile with { PassesUdp = rng.Chance(80) });
+                failures.Add($"seed {seed}: {thrown.Message}");
             }
-            foreach (var connection in here)
-                if (rng.Chance(60))
-                    connection.Append(new byte[rng.Below(3_000)]);
-            foreach (var client in place.Clients.ToList())
-            {
-                if (
-                    client.Connection.IsOpen
-                    && rng.Chance(50)
-                    && client.Connection.Append(new byte[rng.Below(400)])
-                )
-                    sent++;
-                switch (rng.Below(400))
-                {
-                    case 0 or 1:
-                        client.Device.Roam(rng.Chance(50) ? wifi : mobile);
-                        client.Client.OnNetworkChanged();
-                        break;
-                    case 2:
-                        client.Device.Remap();
-                        break;
-                    case 3:
-                        client.Device.Path = client.Device.Path with { IsUp = rng.Chance(50) };
-                        break;
-                    case 4 or 5 or 6:
-                        client.Connection.Close(
-                            1,
-                            rng.Chance(50) ? CloseMode.Drain : CloseMode.Abort
-                        );
-                        break;
-                    case 7 or 8:
-                        place.Remove(client);
-                        continue;
-                }
-                if (client.IsDown)
-                    place.Remove(client);
-            }
-            if (rng.Chance(2) && here.Count > 0)
-                here.First().Close(2, CloseMode.Drain);
-            place.Pass(TimeSpan.FromMilliseconds(200));
+            ups += crowd.Ups;
+            received += crowd.Received;
+            timedOut += crowd.TimedOut;
         }
-        foreach (var client in place.Clients.ToList())
-            place.Remove(client);
-        place.Pass(TimeSpan.FromSeconds(60));
 
-        await Assert.That(place.Server.Held).IsEqualTo((0, 0, 0, 0, 0));
-        await Assert.That(ups.Count).IsGreaterThan(250);
-        await Assert.That(ups.Values.All(count => count == 1)).IsTrue();
-        await Assert
-            .That(downs.Count == ups.Count && downs.Values.All(count => count == 1))
-            .IsTrue();
-        await Assert.That(received).IsGreaterThan(1_000);
-        await Assert.That(place.Server.Stats.TimedOut).IsGreaterThan(0);
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(ups).IsGreaterThan(250 * seeds.Length);
+        await Assert.That(received).IsGreaterThan(1_000 * seeds.Length);
+        await Assert.That(timedOut).IsGreaterThan(0);
     }
 
     [Test]
@@ -671,6 +601,129 @@ public class SimTests
         await Assert.That(place.AtServer.Count(ReceivedKind.Up)).IsEqualTo(1);
         await Assert.That(place.AtServer.Exists(one => one.Bytes is [1, 2])).IsTrue();
         await Assert.That(place.AtServer[^1].Reason).IsEqualTo(4U);
+    }
+
+    [Test]
+    [DisplayName(
+        "C1, C2, E: a client that closes at whatever moment of its login, on UDP or TLS, is Down once with its reason, and a server that has it Up hears of it, and of all it said before a drain"
+    )]
+    public async Task ClosesWhileDialling()
+    {
+        using var place = new SimPlace(73);
+        var closing = new List<(SimGuest Client, TimeSpan At, CloseMode Mode, bool HasSaid)>();
+        foreach (var passesUdp in new[] { true, false })
+            for (var moment = 0; moment < 50; moment++)
+                foreach (
+                    var (mode, hasSaid) in new[]
+                    {
+                        (CloseMode.Abort, false),
+                        (CloseMode.Drain, false),
+                        (CloseMode.Drain, true),
+                    }
+                )
+                {
+                    var path = wifi with
+                    {
+                        Jitter = TimeSpan.FromMilliseconds(10),
+                        PassesUdp = passesUdp,
+                    };
+                    // Without UDP a login has nothing new to try for three seconds.
+                    var from = passesUdp ? 0 : 2_900;
+                    closing.Add(
+                        (
+                            place.Connect(path, change: Small),
+                            TimeSpan.FromMilliseconds(from + (moment * 10)),
+                            mode,
+                            hasSaid
+                        )
+                    );
+                }
+        var wereUp = new HashSet<uint>();
+        while (place.Now < TimeSpan.FromSeconds(4))
+        {
+            foreach (var (i, (client, at, mode, hasSaid)) in closing.Index())
+            {
+                if (at != place.Now)
+                    continue;
+                if (client.IsUp)
+                    wereUp.Add((uint)i);
+                if (hasSaid)
+                    client.Connection.Append(BitConverter.GetBytes((uint)i));
+                client.Connection.Close((uint)i, mode);
+            }
+            place.Pass(TimeSpan.FromMilliseconds(5));
+            place.Clients.RemoveAll(client => client.IsDown && client.Client.IsDrained);
+        }
+        place.Pass(TimeSpan.FromSeconds(12));
+        var read = place
+            .AtServer.Where(one => one.Kind == ReceivedKind.Message)
+            .Select(one => BitConverter.ToUInt32(one.Bytes))
+            .ToHashSet();
+        var ends = place.AtServer.Where(one => one.Kind == ReceivedKind.Down).ToList();
+        var told = ends.Where(one => one.Cause == DownCause.PeerReason)
+            .Select(one => one.Reason)
+            .ToHashSet();
+        var wrong = closing
+            .Index()
+            .Where(one =>
+            {
+                var (reason, (client, _, _, hasSaid)) = ((uint)one.Index, one.Item);
+                return client.Heard.Count(ReceivedKind.Down) != 1
+                    || client.Heard[^1].Kind != ReceivedKind.Down
+                    || client.Heard[^1].Reason != reason
+                    || read.Contains(reason) != hasSaid
+                    || ((hasSaid || wereUp.Contains(reason)) && !told.Contains(reason));
+            })
+            .Select(one =>
+                $"{one.Index} at {one.Item.At.TotalMilliseconds} ms: {string.Join(' ', one.Item.Client.Heard.Select(each => $"{each.Kind} {each.Reason}"))}"
+            );
+
+        await Assert.That(wrong).IsEmpty();
+        await Assert.That(wereUp.Count).IsBetween(50, 250);
+        await Assert.That(ends.Count).IsEqualTo(place.AtServer.Count(ReceivedKind.Up));
+        await Assert.That(ends.Exists(one => one.Cause == DownCause.Timeout)).IsFalse();
+        await Assert.That(place.Server.Held).IsEqualTo((0, 0, 0, 0, 0));
+    }
+
+    [Test]
+    [DisplayName(
+        "C1, C2: a client sent away within 100 ms of its login hears why, though it may not have heard yet that it is up, and first what it was told before a drain"
+    )]
+    public async Task SentAwayAtOnce()
+    {
+        const uint reason = 7;
+        using var place = new SimPlace(74);
+        var toClose = new List<(TimeSpan At, Connection Connection, bool IsDrain)>();
+        var ups = 0;
+        place.OnServer = one =>
+        {
+            if (one.Kind != ReceivedKind.Up)
+                return;
+            var at = place.Now + TimeSpan.FromMilliseconds(ups / 2 * 5);
+            toClose.Add((at, one.Connection, ups++ % 2 == 0));
+        };
+        for (var i = 0; i < 40; i++)
+            place.Connect(wifi with { LossPercent = 20 }, change: Small);
+        while (place.Now < TimeSpan.FromSeconds(15))
+        {
+            foreach (var (_, connection, isDrain) in toClose.Where(one => one.At <= place.Now))
+            {
+                if (isDrain)
+                    connection.Append([1]);
+                connection.Close(reason, isDrain ? CloseMode.Drain : CloseMode.Abort);
+            }
+            toClose.RemoveAll(one => one.At <= place.Now);
+            place.Pass(TimeSpan.FromMilliseconds(5));
+        }
+        var toldWhy = place.Clients.Count(client =>
+            client.Heard[^1] is { Cause: DownCause.PeerReason, Reason: reason }
+        );
+
+        await Assert.That(toldWhy).IsEqualTo(40);
+        await Assert
+            .That(place.Clients.Count(client => client.Heard.Has(ReceivedKind.Message)))
+            .IsEqualTo(20);
+        await Assert.That(place.Clients.Exists(client => !client.IsUp)).IsTrue();
     }
 
     [Test]

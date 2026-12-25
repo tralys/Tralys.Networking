@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Records;
 using Tralys.Networking.Testing;
+using Tralys.Networking.Tests;
 using Tralys.Networking.Tests.Records;
 
 namespace Tralys.Networking.Judge.Tests;
@@ -44,20 +45,21 @@ public class QmuxTests
 
     static double MeanDelay(Pairing pairing, ConcurrentQueue<string> failures)
     {
-        var delays = new double[500 * JudgeTests.Scale];
+        var seeds = Seeds.Scaled(500);
+        var delays = new double[seeds.Length];
         Parallel.For(
             0,
-            delays.Length,
+            seeds.Length,
             fourAtOnce,
-            seed =>
+            index =>
             {
                 try
                 {
-                    delays[seed] = new RecordLink((ulong)seed, pairing).Run();
+                    delays[index] = new RecordLink(seeds[index], pairing).Run();
                 }
                 catch (Exception thrown)
                 {
-                    failures.Enqueue($"{pairing} seed {seed}: {thrown.Message}");
+                    failures.Enqueue($"{pairing} seed {seeds[index]}: {thrown.Message}");
                 }
             }
         );
@@ -87,26 +89,25 @@ public class QmuxTests
     )]
     public async Task OddRecords()
     {
-        var sequences = 20_000 * JudgeTests.Scale;
+        var seeds = Seeds.Scaled(20_000);
         var differences = new ConcurrentQueue<string>();
         var ended = 0;
-        Parallel.For(
-            0,
-            sequences,
+        Parallel.ForEach(
+            seeds,
             fourAtOnce,
             seed =>
             {
-                var talk = new OddTalk((ulong)seed);
+                var talk = new OddTalk(seed);
                 var (ours, theirs) = talk.Run();
                 if (ours.Contains("close", StringComparison.Ordinal))
                     Interlocked.Increment(ref ended);
                 if (ours != theirs)
-                    differences.Enqueue($"[{talk.Sent}] ours {ours}, theirs {theirs}");
+                    differences.Enqueue($"seed {seed}: [{talk.Sent}] ours {ours}, theirs {theirs}");
             }
         );
 
         await Assert.That(differences).IsEmpty();
-        await Assert.That(ended).IsBetween(sequences / 4, sequences * 3 / 4);
+        await Assert.That(ended).IsBetween(seeds.Length / 4, seeds.Length * 3 / 4);
     }
 
     // What the two are allowed to judge differently is left out: limits that do not rise, a longer frame type than needed, a parameter twice, an empty record, and streams that end.
