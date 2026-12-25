@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Net.WebSockets;
 using System.Text;
 using Tralys.Networking.Endpoints;
 using Tralys.Networking.Links;
@@ -108,16 +107,7 @@ public sealed class WebSocketListener : IDisposable
             if (opened is null)
                 return;
             stream.StopListening();
-            var webSocket = WebSocket.CreateFromStream(
-                opened,
-                // Its own keep-alive can stop our reads. The engine pings.
-                new WebSocketCreationOptions
-                {
-                    IsServer = true,
-                    KeepAliveInterval = Timeout.InfiniteTimeSpan,
-                }
-            );
-            var transport = new WebSocketTransport(webSocket);
+            var transport = WebSocketTransport.Serve(opened, door.Time);
             isAccepted = door.Accept(new Accepted(transport, place, OffersUdp: false));
         }
         catch (Exception) { }

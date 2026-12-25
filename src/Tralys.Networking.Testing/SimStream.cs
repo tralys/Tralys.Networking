@@ -23,7 +23,7 @@ sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
 
     public SimStream? Peer { get; set; }
 
-    public ValueTask<int> ReadAsync(Memory<byte> target)
+    public ValueTask<int> ReadAsync(Memory<byte> target, bool isAside)
     {
         using var use = network.Use();
         if (isClosed)

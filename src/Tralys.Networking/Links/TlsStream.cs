@@ -8,11 +8,13 @@ internal sealed class TlsStream : SslStream
 {
     readonly Turns turns;
 
-    public TlsStream(Stream inner)
-        : this(new Turns(inner)) { }
+    public TlsStream(Stream inner, TimeProvider time)
+        : this(new Turns(inner, time)) { }
 
     TlsStream(Turns turns)
         : base(turns) => this.turns = turns;
+
+    public bool BringsLittle => turns.BringsLittle;
 
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public override async ValueTask<int> ReadAsync(
@@ -24,7 +26,9 @@ internal sealed class TlsStream : SslStream
         turns.IsReading = true;
         try
         {
-            return await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            var length = await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            turns.Delivered(length);
+            return length;
         }
         finally
         {
@@ -48,7 +52,7 @@ internal sealed class TlsStream : SslStream
         await sending.ConfigureAwait(false);
     }
 
-    sealed class Turns(Stream inner) : LinkedStream(inner)
+    sealed class Turns(Stream inner, TimeProvider time) : PacedStream(inner, time)
     {
         readonly SemaphoreSlim turn = new(1);
 
@@ -62,19 +66,18 @@ internal sealed class TlsStream : SslStream
         public override ValueTask<int> ReadAsync(
             Memory<byte> buffer,
             CancellationToken cancellationToken = default
-        )
-        {
-            var reading = Inner.ReadAsync(buffer, cancellationToken);
-            return !IsReading || reading.IsCompleted ? reading : WaitAsync(reading);
-        }
+        ) =>
+            IsReading
+                ? base.ReadAsync(buffer, cancellationToken)
+                : Inner.ReadAsync(buffer, cancellationToken);
 
         [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
-        async ValueTask<int> WaitAsync(ValueTask<int> reading)
+        protected override async ValueTask<int> CountAsync(ValueTask<int> reading)
         {
             Give();
             try
             {
-                return await reading.ConfigureAwait(false);
+                return Count(await reading.ConfigureAwait(false));
             }
             finally
             {

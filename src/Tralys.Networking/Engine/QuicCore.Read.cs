@@ -47,14 +47,11 @@ internal sealed partial class QuicCore
             return;
         }
         var isUseful = Read(packet[bodyAt..^PacketKey.TagSize], number, from, id, now);
-        if (Ending == SessionEnding.Owed)
-            return;
         if (isUseful && number > newestUseful && !IsEnding)
         {
             newestUseful = number;
             Move(paths.OnNewest(from, id, timeout, now), now);
         }
-        Deliver(now);
     }
 
     // True when it held more than frames that only probe a path.

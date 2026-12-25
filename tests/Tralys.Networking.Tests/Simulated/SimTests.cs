@@ -800,6 +800,43 @@ public class SimTests
     }
 
     [Test]
+    [DisplayName(
+        "H4: while one sends more than the loop takes, whoever else has something to say gets the next room in the ring, on UDP $passesUdp"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SharesTheRing(bool passesUdp)
+    {
+        using var place = new SimPlace(6, options => options with { ReceivedMessages = 4 });
+        var path = new SimPath { Delay = TimeSpan.FromMilliseconds(1), PassesUdp = passesUdp };
+        var greedy = place.Connect(path);
+        place.LogIn(greedy);
+        var quiet = place.Connect(path);
+        place.LogIn(quiet);
+        place.Receives = false;
+        for (var i = 0; i < 2_000; i++)
+            greedy.Connection.Append([1]);
+        place.Pass(TimeSpan.FromMilliseconds(200));
+        quiet.Connection.Append([2]);
+        place.Pass(TimeSpan.FromMilliseconds(200));
+        var ahead = 0;
+        while (
+            ahead < 1_000 && !(place.Server.TryReceive(out var received) && received.Bytes is [2])
+        )
+        {
+            ahead++;
+            greedy.Connection.Append([1]);
+            greedy.Client.Flush();
+            greedy.Client.Pump();
+            place.Time.Advance(TimeSpan.FromMilliseconds(1));
+            place.Network.Deliver();
+            place.Server.PumpWorker(0);
+        }
+
+        await Assert.That(ahead).IsLessThan(20);
+    }
+
+    [Test]
     [DisplayName("What one device sends changes nothing of when another one's packets arrive")]
     public async Task Neighbours()
     {

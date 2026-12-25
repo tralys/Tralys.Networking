@@ -32,6 +32,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
 
     protected override Dial Dial { get; }
     protected override bool IsCutOff => admission.HasLeft;
+    protected override bool IsStranger => !Link.IsAdmitted;
 
     // Any thread: a newcomer has its place.
     void Evict()

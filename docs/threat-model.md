@@ -2,7 +2,7 @@
 
 Who can attack a session, from where, and what stops them. Rule names are those of [protocol.md](protocol.md), and numbers of places are the defaults of `NetServerOptions`.
 
-Nobody outside the project has reviewed any of this. Tests hold most of the rules it names. Among what was only read, not tested: that a client wipes the keys from what it has read (S9), that no timing shows a packet's number (H1), and that the tag computed for a forged packet never leaves.
+Nobody outside the project has reviewed any of this. Tests hold most of the rules it names. Among what was only read, not tested: that a client wipes the keys from what it has read (S9), that no timing shows a packet's number (H1), and that the tag computed for a forged packet never leaves. TLS key updates without end (H3) were measured once and have no test, since .NET cannot send one.
 
 ## What is worth attacking
 
@@ -34,6 +34,7 @@ Nobody outside the project has reviewed any of this. Tests hold most of the rule
 | Make the server ask an address named in a certificate, and wait for it | Nothing a certificate names is ever fetched (H6) |
 | Send without end, to keep a worker from everybody else | Each session gets a few reads, then the others have their turn (H4) |
 | Break the UDP socket with packets that are too long, or with forged ICMP messages | An error such a packet or message can cause costs one failed read, and never ends the socket |
+| Send only what TLS or a WebSocket deals with by itself, such as pings or key updates, so that a read never ends | It is unpacked beside the worker's thread, at 16 KiB a second (H3, H4). **Hundreds of such links still cost processor time** |
 | Flood the UDP port | **Not stopped here.** Unverified packets are cheap to drop, but bandwidth is the host's to defend |
 
 ### 2. Someone on the path who can read and change traffic
@@ -60,6 +61,7 @@ Nobody outside the project has reviewed any of this. Tests hold most of the rule
 | Acknowledge what it never received, to be sent more | Skipped numbers (H2) close the session |
 | Never read, so the server's memory fills | Flow control, the cap of C4, and the shared limit (H5) |
 | Send tiny packets at a high rate, or tiny messages on any carrier | 4,000 packets a second, 64 messages counting as one (H3) |
+| Send more messages than the server's loop takes | Whoever else has something to say gets the next room (H4) |
 | Fill packets with hundreds of frames, challenges or empty messages, or with ACKs that name many ranges or have us look through all we remember | Each counts towards the packet limit by what it costs (H3), and 32 ranges are kept (§7) |
 | Retire connection ids without end | An id can be retired only once it was sent, and sending waits for acknowledgements |
 | Acknowledge nothing, or late, so that what we remember of sent packets grows | The session ends after 8,192 unanswered packets (M5), and a lost one is remembered for at most 4,096 more |

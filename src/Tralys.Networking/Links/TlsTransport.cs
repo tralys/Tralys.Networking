@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
 
 namespace Tralys.Networking.Links;
@@ -11,7 +12,15 @@ internal sealed class TlsTransport(Socket socket, TlsStream stream) : ILinkTrans
             ? certificate.GetNameInfo(X509NameType.DnsName, forIssuer: false)
             : null;
 
-    public ValueTask<int> ReadAsync(Memory<byte> target) => stream.ReadAsync(target);
+    public ValueTask<int> ReadAsync(Memory<byte> target, bool isAside) =>
+        isAside || stream.BringsLittle ? ReadAsideAsync(target) : stream.ReadAsync(target);
+
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    async ValueTask<int> ReadAsideAsync(Memory<byte> target)
+    {
+        await PacedStream.LeaveThread();
+        return await stream.ReadAsync(target).ConfigureAwait(false);
+    }
 
     public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes) => stream.WriteAsync(bytes);
 

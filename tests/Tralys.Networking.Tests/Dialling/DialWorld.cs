@@ -202,6 +202,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
                 ServerDial.OnTime(now);
             else
                 ClientDial.OnTime(now);
+            core?.Deliver(now);
             SendLink(side, isServer);
             Receive(side, isServer);
             var buffer = new byte[ShortPacket.Datagram];

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Tralys.Networking.Packets;
@@ -78,7 +79,7 @@ internal sealed class LossRecovery(
     const int PersistentTimeouts = 3;
     const int NarrowRoundTrips = 3;
     const int MostDoublings = 12;
-    const int SkipEvery = 256;
+    const int SkipWithin = 512;
     const int SkippedKept = 512;
     const int AckOnlyKept = 64;
     const int LostKept = 4_096;
@@ -91,7 +92,9 @@ internal sealed class LossRecovery(
 
     long oldest = firstNumber;
     long answeredBelow = firstNumber;
-    long skipAt = -1;
+
+    // Drawn anew from each skip. With one to every block of numbers, a peer that has seen it could ack the rest of the block unread.
+    long skipAt = firstNumber + DrawSkip(entropy);
     long order;
     long largestOrder = -1;
     long lastElicitingAt;
@@ -153,13 +156,12 @@ internal sealed class LossRecovery(
         Forget(now);
         while (true)
         {
-            if (NextNumber % SkipEvery == 0)
-                skipAt = NextNumber + RandomByte();
             if (NextNumber - oldest == records.Length)
                 Grow();
             if (NextNumber != skipAt)
                 return NextNumber++;
             At(NextNumber++).State = PacketState.Skipped;
+            skipAt = NextNumber + DrawSkip(entropy);
         }
     }
 
@@ -442,10 +444,10 @@ internal sealed class LossRecovery(
         packets[count++] = new SettledPacket(number, record.SentAt, record.Size);
     }
 
-    byte RandomByte()
+    static int DrawSkip(EntropySource entropy)
     {
-        Span<byte> drawn = stackalloc byte[1];
+        Span<byte> drawn = stackalloc byte[sizeof(ushort)];
         entropy(drawn);
-        return drawn[0];
+        return BinaryPrimitives.ReadUInt16LittleEndian(drawn) % SkipWithin;
     }
 }

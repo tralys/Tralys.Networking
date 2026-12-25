@@ -42,7 +42,8 @@ public class LinkStreamTests
         public Pending Reading { get; } = new();
         public Pending Writing { get; } = new();
 
-        public ValueTask<int> ReadAsync(Memory<byte> target) => new(Reading, Reading.Version);
+        public ValueTask<int> ReadAsync(Memory<byte> target, bool isAside) =>
+            new(Reading, Reading.Version);
 
         public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes) => default;
 

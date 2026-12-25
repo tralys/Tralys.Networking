@@ -50,7 +50,7 @@ internal sealed class Acceptor : IAcceptor
                 new NetworkStream(socket, ownsSocket: true),
                 admission.Hear
             );
-            var opened = stream = new TlsStream(heard);
+            var opened = stream = new TlsStream(heard, door.Time);
             using var tooLate = new CancellationTokenSource(handshakeWithin, door.Time);
             using var over = CancellationTokenSource.CreateLinkedTokenSource(stop, tooLate.Token);
             await heard

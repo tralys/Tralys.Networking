@@ -6,8 +6,8 @@ namespace Tralys.Networking.Links;
 
 internal interface ILinkTransport : IDisposable
 {
-    // 0 once the peer has ended its side.
-    ValueTask<int> ReadAsync(Memory<byte> target);
+    // 0 once the peer has ended its side. Aside, nothing is unpacked on the thread that asks, where the transport has any to spare.
+    ValueTask<int> ReadAsync(Memory<byte> target, bool isAside);
 
     ValueTask WriteAsync(ReadOnlyMemory<byte> bytes);
 
@@ -67,11 +67,11 @@ internal sealed class LinkStream : IDisposable
 
     // The bytes stay valid until the next call.
     [FramePath]
-    public LinkRead TryRead(out ReadOnlySpan<byte> bytes)
+    public LinkRead TryRead(out ReadOnlySpan<byte> bytes, bool isAside = false)
     {
         bytes = default;
         if (!hasEnded && Volatile.Read(ref reading) == Idle)
-            StartReading();
+            StartReading(isAside);
         if (hasEnded)
             return LinkRead.Ended;
         if (Volatile.Read(ref reading) != Done)
@@ -155,12 +155,12 @@ internal sealed class LinkStream : IDisposable
     }
 
     [FramePath]
-    void StartReading()
+    void StartReading(bool isAside)
     {
         try
         {
             // Told at once, on whatever thread: the caller's context may wait for this very link.
-            read = transport.ReadAsync(incoming).ConfigureAwait(false).GetAwaiter();
+            read = transport.ReadAsync(incoming, isAside).ConfigureAwait(false).GetAwaiter();
         }
         catch (Exception failed)
         {

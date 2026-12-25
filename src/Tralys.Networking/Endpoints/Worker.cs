@@ -16,6 +16,9 @@ internal abstract class Worker<TSession> : IDisposable
     readonly HashSet<TSession> touched = [];
     readonly Signal rest = new();
     long planned;
+
+    // Behind whoever got the last room in the loop's ring, or it would get the next as well.
+    int first;
     int servedCount;
 
     protected Worker(Lane<Hardware> lane, TimeProvider time, Func<TimeSpan>? stoodStill)
@@ -107,6 +110,10 @@ internal abstract class Worker<TSession> : IDisposable
         if (hasPaused)
             foreach (var session in Sessions)
                 session.OnResumed(Clock.RunsRarely);
+        // The loop does not say which links it wrote to. They come first, since any may have waited for room in its ring.
+        if (hasRung)
+            for (var i = 0; i < Sessions.Count; i++)
+                Touch(Sessions[(first + i) % Sessions.Count]);
         TakeIn(now);
         while (ready.TryDequeue(out var session))
         {
@@ -116,13 +123,14 @@ internal abstract class Worker<TSession> : IDisposable
         }
         while (timers.TakeDue(now) is { } due)
             Touch(due);
-        // The loop does not say which links it wrote to.
-        if (hasRung)
-            foreach (var session in Sessions)
-                Touch(session);
         var hasMoved = touched.Count > 0;
         foreach (var session in touched)
+        {
+            var pushed = Lane.Pushed;
             Serve(session, now);
+            if (Lane.Pushed != pushed)
+                first = session.Index + 1;
+        }
         touched.Clear();
         EndPass(now);
         return hasMoved;

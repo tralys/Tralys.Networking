@@ -89,6 +89,9 @@ internal abstract class Session<TSelf> : IDisposable
 
     protected virtual void OnHeard() { }
 
+    // One of its reads may have to unpack any amount, and whoever pumps once a frame would get no more than one a frame aside.
+    protected virtual bool IsStranger => false;
+
     public void Serve(long now)
     {
         readsLeft = ReadsPerServe;
@@ -165,7 +168,7 @@ internal abstract class Session<TSelf> : IDisposable
                 Queue();
                 return;
             }
-            var read = stream.TryRead(out var bytes);
+            var read = stream.TryRead(out var bytes, IsStranger);
             if (read == LinkRead.Nothing)
                 return;
             if (read == LinkRead.Ended)

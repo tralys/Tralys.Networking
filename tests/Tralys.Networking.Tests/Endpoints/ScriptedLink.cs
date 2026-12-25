@@ -47,7 +47,7 @@ sealed class ScriptedLink : ILinkTransport
         Say(bytes[..(1 + writer.At)]);
     }
 
-    public async ValueTask<int> ReadAsync(Memory<byte> target)
+    public async ValueTask<int> ReadAsync(Memory<byte> target, bool isAside)
     {
         Reads++;
         if (TalksWithoutEnd)

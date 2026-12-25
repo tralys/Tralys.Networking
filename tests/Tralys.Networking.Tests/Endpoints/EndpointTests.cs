@@ -1174,6 +1174,35 @@ public class EndpointTests
 
     [Test]
     [DisplayName(
+        "A client on TLS that pumps once a frame gets all that has come, not one read's worth a frame"
+    )]
+    public async Task KeepsUp()
+    {
+        const int messages = 60;
+        using var place = new RealPlace(options => options with { UdpPorts = [] });
+        var client = place.Connect();
+        var atServer = place.LogIn(client);
+        for (var i = 0; i < messages; i++)
+            atServer.Append(new byte[2_000]);
+        place.Server.Flush();
+        for (var i = 0; i < 50; i++)
+            if (!place.Server.PumpWorker(0))
+                place.Server.ParkWorker(0, RealPlace.Blink);
+        var (frames, got) = (0, 0);
+        for (; got < messages && frames < 100; frames++)
+        {
+            client.Client.Park(5 * RealPlace.Blink);
+            client.Client.Pump();
+            while (client.Client.TryReceive(out var received))
+                got += received.Kind == ReceivedKind.Message ? 1 : 0;
+        }
+
+        await Assert.That(got).IsEqualTo(messages);
+        await Assert.That(frames).IsLessThanOrEqualTo(4);
+    }
+
+    [Test]
+    [DisplayName(
         "RFC 9000 §11.1: a client on UDP hears at once of a fault that ended its session at the server"
     )]
     public async Task TellsItsFault()

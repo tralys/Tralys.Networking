@@ -65,6 +65,7 @@ public static class WebSocketClient
         async Task<Dialled> Open(NetClientOptions options, Reach reach, CancellationToken stop)
         {
             var socket = new ClientWebSocket();
+            PacedStream? below = null;
             try
             {
                 if (OperatingSystem.IsBrowser())
@@ -75,10 +76,21 @@ public static class WebSocketClient
                 {
                     socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
                     socket.Options.CollectHttpResponseDetails = true;
-                    using var invoker = Invoker(options, reach);
+                    using var invoker = Invoker(
+                        options,
+                        async (to, stop) =>
+                        {
+                            var host = new NetEndpoint(to.DnsEndPoint.Host, to.DnsEndPoint.Port);
+                            var reached = await reach(host, stop).ConfigureAwait(false);
+                            return below = new PacedStream(
+                                new NetworkStream(reached.Socket, ownsSocket: true),
+                                options.Time
+                            );
+                        }
+                    );
                     await socket.ConnectAsync(uri, invoker, stop).ConfigureAwait(false);
                 }
-                return new Dialled(new WebSocketTransport(socket), default, null);
+                return new Dialled(new WebSocketTransport(socket, below), default, null);
             }
             catch (Exception failed)
             {
@@ -92,17 +104,15 @@ public static class WebSocketClient
             }
         }
 
-        static HttpMessageInvoker Invoker(NetClientOptions options, Reach reach) =>
+        static HttpMessageInvoker Invoker(
+            NetClientOptions options,
+            Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> connect
+        ) =>
             new(
                 new SocketsHttpHandler
                 {
                     SslOptions = TlsSettings.ForProxy(options.Roots, options.Certificate),
-                    ConnectCallback = async (to, stop) =>
-                    {
-                        var host = new NetEndpoint(to.DnsEndPoint.Host, to.DnsEndPoint.Port);
-                        var reached = await reach(host, stop).ConfigureAwait(false);
-                        return new NetworkStream(reached.Socket, ownsSocket: true);
-                    },
+                    ConnectCallback = connect,
                 }
             );
 

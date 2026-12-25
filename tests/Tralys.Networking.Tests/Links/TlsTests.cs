@@ -31,8 +31,8 @@ public class TlsTests
         var far = await listener.AcceptAsync();
         far.NoDelay = true;
         var (nearTls, farTls) = (
-            new TlsStream(new NetworkStream(near)),
-            new TlsStream(new NetworkStream(far))
+            new TlsStream(new NetworkStream(near), TimeProvider.System),
+            new TlsStream(new NetworkStream(far), TimeProvider.System)
         );
         var both = new[]
         {
@@ -98,7 +98,7 @@ public class TlsTests
             TlsSettings.ForClient("localhost", [])
         );
         var held = new Held();
-        var reading = far.ReadAsync(held.Memory);
+        var reading = far.ReadAsync(held.Memory, isAside: false);
         await near.WriteAsync(new byte[100]);
         held.WaitForReader();
         var ending = far.EndWritingAsync();
@@ -107,7 +107,7 @@ public class TlsTests
 
         await Assert.That(await reading).IsEqualTo(100);
         await ending;
-        await Assert.That(await near.ReadAsync(new byte[1])).IsEqualTo(0);
+        await Assert.That(await near.ReadAsync(new byte[1], isAside: false)).IsEqualTo(0);
         await Assert.That(hasOverlapped).IsFalse();
         near.Dispose();
         far.Dispose();

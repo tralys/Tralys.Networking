@@ -126,7 +126,7 @@ From each direction's secret, with HKDF-Expand-Label (RFC 8446 §7.1), SHA-256 a
 ### 4.3 Packet numbers
 
 - Each direction starts at 0 and adds 1 per packet.
-- **H2.** One number in every 256, chosen at random, is skipped and remembered. An ACK that covers a number never sent closes with PROTOCOL_VIOLATION (RFC 9000 §21.4). A skipped number does not count as a later packet when judging losses.
+- **H2.** Now and then a number is skipped and remembered. After each skip the next one is drawn from the 512 numbers that follow, so that nobody can tell where none will be. An ACK that covers a number never sent closes with PROTOCOL_VIOLATION (RFC 9000 §21.4). A skipped number does not count as a later packet when judging losses.
 
 ### 4.4 Frames
 
@@ -291,13 +291,15 @@ An address means one IPv4 address or one IPv6 /64. A network means a /24 or a /4
 - **H2** is in §4.3.
 - **H3.** A connection may send 4,000 packets a second, burst 8,000. What goes beyond is dropped.
   - Every 16 frames in a packet count as another one. A PATH_CHALLENGE counts as 512 frames, and 4 messages, 8 ranges that an ACK names, or 16 of our packets that it has us look through as one each. Of the challenges that wait at the same time eight are answered, where RFC 9000 §8.2.2 wants an answer to each: an answer is 1,200 bytes long.
-  - TLS and a WebSocket can drop nothing, so there messages alone count, and a link that is past the limit is not read until it is back within it.
+  - TLS and a WebSocket can drop nothing, so a link that is past the limit is not read until it is back within it. Messages count there as above.
+  - What such a link carries beside our bytes has a limit of its own: the headers of records and frames, a WebSocket's pings, TLS messages such as key updates. Each byte of ours pays for four of it. After the first 32 KiB, a TLS record that is still incomplete among them, the rest is read at 16 KiB a second. That only slows a link down and never ends it.
 - **H4.** Everybody not logged in shares one pool of places, 4,096 by default, of which 1,024 may be held by those who have not said Hello.
   - Its first half is open to whoever comes. Once that is taken, an address and a network have limits of their own, 16 and 256 by default, and 16 and 128 before Hello. Whoever is past one makes room for the newcomer, one for one.
   - Room is made, at once and without a goodbye, by the first of these there is: one that is over and only lingers (T5, C3), the one that ended first; one that has sent nothing, oldest first; the one kept waiting longest for its next byte, or once through TLS for its next whole record, if over 4 s, which is more than a client that tries UDP takes to choose (S3). That is counted by the clock of the worker that reads it, up to when it last looked: a pause of the process is no waiting (M6). Without any the newcomer is refused. A server with no connection to spare does the same.
   - A session that had logged in takes a place again once it is over.
   - A WebSocket behind a proxy that names the client counts from its request. Until then it has one of a fixed number of places, given out by the same rule.
-  - A session on TLS gets at most 8 reads before the others have had their turn.
+  - A session on TLS gets at most 8 reads before the others have had their turn. One read may have to unpack any amount before it finds bytes of ours, so it is done beside the worker's thread for whoever has not logged in, and for anybody else once 17 KiB of what H3 holds back has come.
+  - When the loop's ring has no room for all, the next to be served are those behind whoever got the last of it.
 - **H5.** Past the limit on memory for sending, goodbyes still being delivered are cut short first, then sessions not logged in close, then whoever holds the most. An append that would not fit even then closes its own connection and no other. Received bytes the application has not read have a limit of their own, shared out among the workers; past it, whoever has sent the most is closed, those not logged in first, and those whose client is gone already lose what they had still to say.
 - **H6.** TLS 1.2 and 1.3 only, with ephemeral key exchange, without resumption or renegotiation.
   - Windows and Android choose the suites of TLS 1.2 by their own policy, so there ephemeral keys are the system's to promise: a server on Windows with an RSA certificate has to have the static-RSA suites switched off.

@@ -436,11 +436,11 @@ public class EngineTests
 
     [Test]
     [DisplayName(
-        "H2: one number in 256 is skipped, reordering across it loses nothing, and an ack of it closes"
+        "H2: a number is skipped now and then, the last one says nothing of when, reordering across it loses nothing, and an ack of it closes"
     )]
     public async Task SkippedNumbers()
     {
-        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true) { Seed = 6 });
         var sent = new List<long>();
         var now = 0L;
         while (sent.Count < 1_024)
@@ -452,7 +452,10 @@ public class EngineTests
                 peer.Ack(now, (sent[^1], sent[^1]));
             peer.Ack(now, (sent[^3], sent[^3]));
         }
-        var skips = sent.Zip(sent.Skip(1)).Where(pair => pair.Second - pair.First == 2).ToList();
+        var skips = sent.Zip(sent.Skip(1))
+            .Where(pair => pair.Second - pair.First == 2)
+            .Select(pair => pair.First + 1)
+            .ToList();
         var lost = end.Core.Recovery.Lost;
         peer.Ack(now, (sent[^1], sent[^1]));
         peer.Ack(now, (sent[^2], sent[^2]));
@@ -466,7 +469,8 @@ public class EngineTests
         var stillOpen = end.Core.ClosedWith is null;
         peer.Ack(now, (before, after));
 
-        await Assert.That(skips.Count).IsBetween(3, 5);
+        await Assert.That(skips.Count).IsBetween(3, 7);
+        await Assert.That(skips.DistinctBy(one => one / 256).Count()).IsLessThan(skips.Count);
         await Assert.That(lost).IsEqualTo(0);
         await Assert.That(stillOpen).IsTrue();
         await Assert.That(end.Core.ClosedWith).IsEqualTo(CloseCode.ProtocolViolation);
