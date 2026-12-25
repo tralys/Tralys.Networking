@@ -243,7 +243,7 @@ internal sealed class RecordCore : SessionEngine
         writer.Put(part.Length);
         Sending.CopyTo(part, writer.Take((int)part.Length));
         Sending.MarkSent(part);
-        TellSent();
+        TellSent(Sending.Confirmed);
     }
 
     // Whatever is sent is proven within a round trip or two: with none on its way, a ping goes along at once.
@@ -390,8 +390,9 @@ internal sealed class RecordCore : SessionEngine
             var rate = (ping.Position - ping.ConfirmedThen) / (double)sample;
             if (isSampled)
                 bytesPerMicrosecond = Math.Max(rate, bytesPerMicrosecond * 7 / 8);
+            // First, or whoever reads the statistics in between sees more unsent than unacknowledged.
+            TellSent(ping.Position);
             Sending.OnConfirmed(new Interval(Sending.Confirmed, ping.Position));
-            TellSent();
         }
         if (isSampled)
             OnRoundTrip(RoundTrip, now);
@@ -399,10 +400,10 @@ internal sealed class RecordCore : SessionEngine
     }
 
     // A write says only that some buffer on the way took it. What is out beyond what the link carries in a round trip waits there, and counts as unsent.
-    void TellSent()
+    void TellSent(long confirmed)
     {
         var carried = (long)(bytesPerMicrosecond * RoundTrip.Lowest);
-        Link.MarkSent(Math.Min(Sending.Sent, Sending.Confirmed + Math.Max(LeastCarried, carried)));
+        Link.MarkSent(Math.Min(Sending.Sent, confirmed + Math.Max(LeastCarried, carried)));
     }
 
     protected override void Close(CloseWord word, long now)
