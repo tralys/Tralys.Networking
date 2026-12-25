@@ -146,7 +146,8 @@ internal sealed partial class QuicCore
         if (closedFrom is not { } from)
             return 0;
         closedFrom = null;
-        route = from;
+        // The packet that closed may have ended the search too, and with it the socket it came by.
+        route = IsServer || paths.IdFor(from) is not null ? from : paths.Active;
         return Next(route, now, out _).WriteClose(target, sealer, CloseCode.NoError);
     }
 
