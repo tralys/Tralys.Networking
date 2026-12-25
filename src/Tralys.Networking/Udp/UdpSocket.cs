@@ -4,7 +4,7 @@ using Tralys.Networking.Packets;
 
 namespace Tralys.Networking.Udp;
 
-// One UDP socket for both address families, or for IPv4 alone on a system without IPv6. It never waits, never fragments, and treats an error report as silence.
+// One UDP socket for both address families, or for one alone. It never waits, never fragments, and treats an error report as silence.
 [FramePath]
 internal sealed class UdpSocket : IUdpPort
 {
@@ -21,10 +21,11 @@ internal sealed class UdpSocket : IUdpPort
     int runsUnsplit;
     int holdsClock;
 
-    public UdpSocket(IPEndPoint local, int bufferBytes, bool? isV6 = null)
+    // Unless told, both families, or IPv4 alone on a system without IPv6.
+    public UdpSocket(IPEndPoint local, int bufferBytes, AddressFamily? only = null)
     {
-        this.isV6 = isV6 ?? Socket.OSSupportsIPv6;
-        var family = this.isV6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork;
+        isV6 = only is { } one ? one == AddressFamily.InterNetworkV6 : Socket.OSSupportsIPv6;
+        var family = isV6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork;
         (from, to) = (new SocketAddress(family), new SocketAddress(family));
         socket = new Socket(family, SocketType.Dgram, ProtocolType.Udp)
         {
@@ -34,12 +35,13 @@ internal sealed class UdpSocket : IUdpPort
         };
         try
         {
-            if (this.isV6)
-                socket.DualMode = true;
-            SocketOptions.NeverFragment(socket, this.isV6);
+            if (isV6)
+                socket.DualMode = only is null;
+            SocketOptions.NeverFragment(socket, servesV4: !isV6 || only is null, isV6);
             SocketOptions.IgnoreErrorReports(socket);
             Segment();
             socket.Bind(new IPEndPoint(Local(local.Address), local.Port));
+            Port = socket.LocalEndPoint is IPEndPoint bound ? bound.Port : 0;
         }
         catch
         {
@@ -81,14 +83,19 @@ internal sealed class UdpSocket : IUdpPort
         Math.Min(socket.ReceiveBufferSize, socket.SendBufferSize)
         / (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() ? 2 : 1);
 
-    public int Port => socket.LocalEndPoint is IPEndPoint local ? local.Port : 0;
+    public int Port { get; }
 
-    public bool Wait(int microseconds) => socket.Poll(microseconds, SelectMode.SelectRead);
+    public bool IsDead { get; private set; }
+
+    public bool Wait(int microseconds) =>
+        !IsDead && socket.Poll(microseconds, SelectMode.SelectRead);
 
     public bool TryReceive(Span<byte> target, out int length, out NetAddress sender)
     {
         length = 0;
         sender = default;
+        if (IsDead)
+            return false;
         try
         {
             // An empty packet has nothing available and yet is there, in front of all the others.
@@ -97,7 +104,12 @@ internal sealed class UdpSocket : IUdpPort
             from.Size = from.Buffer.Length;
             length = socket.ReceiveFrom(target, SocketFlags.None, from);
         }
-        // Reports of all kinds, and packets cut short. Whatever it is, a stranger may have sent it.
+        // iOS says this for good of a socket it took away. Any other error may be a stranger's doing, and must not end the socket.
+        catch (SocketException error) when (error.SocketErrorCode == SocketError.NotConnected)
+        {
+            IsDead = true;
+            return false;
+        }
         catch (SocketException)
         {
             return true;
@@ -106,27 +118,29 @@ internal sealed class UdpSocket : IUdpPort
         return true;
     }
 
-    public void Send(ReadOnlySpan<byte> run, NetAddress target)
+    public SocketError Send(ReadOnlySpan<byte> run, NetAddress target)
     {
+        var refused = SocketError.Success;
         // Nobody can be reached there, though a forged packet may claim to come from it.
         if (target.Port == 0 || !(isV6 || target.IsV4))
-            return;
+            return refused;
         target.CopyTo(to);
         if (run.Length > ShortPacket.Datagram)
         {
             // One route refused, and a server has many.
             if (!CanSegment && ++runsUnsplit == RunsUntilRetry)
                 Segment();
-            if (CanSegment && TrySend(run))
-                return;
+            if (CanSegment && TrySend(run, ref refused))
+                return refused;
         }
         while (!run.IsEmpty)
         {
             var length = Math.Min(run.Length, ShortPacket.Datagram);
-            if (!TrySend(run[..length]))
-                TrySend(run[..length]);
+            if (!TrySend(run[..length], ref refused))
+                TrySend(run[..length], ref refused);
             run = run[length..];
         }
+        return refused;
     }
 
     void Segment()
@@ -136,7 +150,7 @@ internal sealed class UdpSocket : IUdpPort
     }
 
     // What the system refuses to send is lost, as it would be on any full link. No address a stranger can make up may cost more than that. False once it no longer splits: the same may go through now.
-    bool TrySend(ReadOnlySpan<byte> packets)
+    bool TrySend(ReadOnlySpan<byte> packets, ref SocketError refused)
     {
         try
         {
@@ -149,7 +163,10 @@ internal sealed class UdpSocket : IUdpPort
             CanSegment = false;
             return false;
         }
-        catch (SocketException) { }
+        catch (SocketException error)
+        {
+            refused = error.SocketErrorCode;
+        }
         return true;
     }
 

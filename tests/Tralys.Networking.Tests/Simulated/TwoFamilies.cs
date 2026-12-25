@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Tralys.Networking.Endpoints;
 using Tralys.Networking.Links;
 using Tralys.Networking.Udp;
@@ -23,6 +24,14 @@ sealed class TwoFamilies : IClientNetwork
     public int Wasted { get; private set; }
     public int Opened { get; private set; }
 
+    // What the system says from now on to whoever uses the socket opened last.
+    public SocketError Refuses
+    {
+        set => newest?.Refuses = value;
+    }
+
+    Port? newest;
+
     public NetClientOptions Under(NetClientOptions options)
     {
         inner = options.Network;
@@ -32,7 +41,9 @@ sealed class TwoFamilies : IClientNetwork
     public IUdpPort? OpenUdp(IPAddress source, int bufferBytes)
     {
         Opened++;
-        return inner.OpenUdp(source, bufferBytes) is { } port ? new Port(this, port) : null;
+        return newest = inner.OpenUdp(source, bufferBytes) is { } port
+            ? new Port(this, port)
+            : null;
     }
 
     public IPAddress? SourceTo(NetAddress to) =>
@@ -55,26 +66,34 @@ sealed class TwoFamilies : IClientNetwork
     {
         bool isV6;
 
+        public SocketError Refuses { get; set; }
+        public bool IsDead { get; private set; }
+
         int IUdpPort.Port => port.Port;
 
-        public bool Wait(int microseconds) => port.Wait(microseconds);
+        public bool Wait(int microseconds) =>
+            !IsDead && (Refuses == SocketError.NotConnected || port.Wait(microseconds));
 
         public bool TryReceive(Span<byte> target, out int length, out NetAddress sender)
         {
+            IsDead = Refuses == SocketError.NotConnected;
             var hasOne = port.TryReceive(target, out length, out sender);
             if (hasOne && isV6)
                 sender = v6 with { Port = sender.Port };
             return hasOne;
         }
 
-        public void Send(ReadOnlySpan<byte> run, NetAddress target)
+        public SocketError Send(ReadOnlySpan<byte> run, NetAddress target)
         {
             isV6 = !target.IsV4;
+            if (Refuses != SocketError.Success)
+                return Refuses;
             if (network.SourceTo(target) is not null)
                 port.Send(run, network.server with { Port = target.Port });
             // The socket in use when the network went away is not opened for it.
             else if (isV6)
                 network.Wasted++;
+            return SocketError.Success;
         }
 
         public void Dispose() => port.Dispose();

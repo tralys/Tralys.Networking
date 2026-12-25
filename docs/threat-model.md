@@ -32,6 +32,7 @@ Nobody outside the project has reviewed any of this. Tests hold most of the rule
 | Fill it with TLS handshakes | 1,024 unfinished at once, 8 s each, and at most a quarter of the cores computing |
 | Make the server ask an address named in a certificate, and wait for it | Nothing a certificate names is ever fetched (H6) |
 | Send without end, to keep a worker from everybody else | Each session gets a few reads, then the others have their turn (H4) |
+| Break the UDP socket with packets that are too long, or with forged ICMP messages | An error such a packet or message can cause costs one failed read, and never ends the socket |
 | Flood the UDP port | **Not stopped here.** Unverified packets are cheap to drop, but bandwidth is the host's to defend |
 
 ### 2. Someone on the path who can read and change traffic

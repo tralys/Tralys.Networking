@@ -82,7 +82,7 @@ public sealed class NetServer : IDisposable
         {
             for (var i = 0; i < workers.Length; i++)
                 workers[i] = new ServerWorker(options, loop, thread, counters, i, OpenUdp(i));
-            acceptor = Named("TCP", options.Listen, () => options.Network.Listen(options, Door));
+            acceptor = Named($"TCP {options.Listen}", () => options.Network.Listen(options, Door));
         }
         catch
         {
@@ -232,13 +232,12 @@ public sealed class NetServer : IDisposable
         options.UdpPorts.Count == 0
             ? null
             : Named(
-                "UDP",
-                options.UdpEndPoint(worker),
+                $"UDP {string.Join<IPEndPoint>(" and ", options.UdpEndPoints(worker))}",
                 () => options.Network.OpenUdp(options, worker)
             );
 
     // The system says only that some address is taken, and there are several it could be.
-    static T Named<T>(string protocol, IPEndPoint local, Func<T> open)
+    static T Named<T>(string what, Func<T> open)
     {
         try
         {
@@ -248,7 +247,7 @@ public sealed class NetServer : IDisposable
         {
             throw new SocketException(
                 (int)failed.SocketErrorCode,
-                $"{protocol} {local} cannot be opened: {failed.Message}"
+                $"{what} cannot be opened: {failed.Message}"
             );
         }
     }

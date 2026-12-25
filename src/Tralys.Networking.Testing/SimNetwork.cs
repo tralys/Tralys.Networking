@@ -418,6 +418,8 @@ public sealed class SimNetwork
 
         public int Port { get; } = port;
 
+        public bool IsDead => false;
+
         public bool Wait(int microseconds) => arrived.Count > 0;
 
         public void Arrive(byte[] packet, NetAddress from) => arrived.Enqueue((packet, from));
@@ -433,11 +435,12 @@ public sealed class SimNetwork
             return true;
         }
 
-        public void Send(ReadOnlySpan<byte> run, NetAddress target)
+        public SocketError Send(ReadOnlySpan<byte> run, NetAddress target)
         {
             using var use = Network.Use();
             for (; !run.IsEmpty; run = run[Math.Min(run.Length, ShortPacket.Datagram)..])
                 SendOne(run[..Math.Min(run.Length, ShortPacket.Datagram)].ToArray(), target);
+            return SocketError.Success;
         }
 
         protected abstract void SendOne(byte[] packet, NetAddress target);

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Net.Sockets;
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Dialling;
 using Tralys.Networking.Links;
@@ -56,7 +57,7 @@ internal sealed class ServerWorker : Worker<ServerSession>
     public Counters Counters { get; }
 
     // Where this worker's clients are told to send, or 0 when it has no UDP to offer.
-    public ushort PublishedPort { get; }
+    public ushort PublishedPort { get; private set; }
 
     public int IdCount => byId.Count;
 
@@ -110,7 +111,12 @@ internal sealed class ServerWorker : Worker<ServerSession>
 
     public void RemoveId(ulong id) => byId.Remove(id);
 
-    public void Send(ReadOnlySpan<byte> packets, NetAddress to) => socket?.Send(packets, to);
+    public void Send(ReadOnlySpan<byte> packets, NetAddress to)
+    {
+        var refused = socket?.Send(packets, to) ?? SocketError.Success;
+        if (refused != SocketError.Success)
+            Counters.Add(Counted.SendErrors, refused);
+    }
 
     protected override void TakeIn(long now)
     {
@@ -175,7 +181,7 @@ internal sealed class ServerWorker : Worker<ServerSession>
         for (var left = Clock.PacketsPerPass; left > 0; left--)
         {
             if (!socket.TryReceive(Incoming, out var length, out var from))
-                return;
+                break;
             if (!ShortPacket.TryReadId(Incoming.AsSpan(0, length), out var id))
                 continue;
             if (!byId.TryGetValue(id, out var session))
@@ -193,6 +199,12 @@ internal sealed class ServerWorker : Worker<ServerSession>
                 End(session, fault);
             }
         }
+        if (!socket.IsDead || PublishedPort == 0)
+            return;
+        PublishedPort = 0;
+        options.Log?.Invoke(
+            $"the system took the socket of UDP port {socket.Port} away: its players are lost, and whoever comes stays on TLS until there is a new server"
+        );
     }
 
     // Too much waits for the loop: whoever has sent most of it goes, those not logged in first.

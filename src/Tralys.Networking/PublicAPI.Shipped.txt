@@ -205,8 +205,8 @@ Tralys.Networking.NetServerOptions.SocketBuffer.get -> int
 Tralys.Networking.NetServerOptions.SocketBuffer.init -> void
 Tralys.Networking.NetServerOptions.Time.get -> System.TimeProvider!
 Tralys.Networking.NetServerOptions.Time.init -> void
-Tralys.Networking.NetServerOptions.UdpAddress.get -> System.Net.IPAddress?
-Tralys.Networking.NetServerOptions.UdpAddress.init -> void
+Tralys.Networking.NetServerOptions.UdpAddresses.get -> System.Collections.Generic.IReadOnlyList<System.Net.IPAddress!>!
+Tralys.Networking.NetServerOptions.UdpAddresses.init -> void
 Tralys.Networking.NetServerOptions.UdpPorts.get -> System.Collections.Generic.IReadOnlyList<ushort>!
 Tralys.Networking.NetServerOptions.UdpPorts.init -> void
 Tralys.Networking.NetServerOptions.Validate() -> void

@@ -47,7 +47,7 @@ public sealed record NetClientOptions
     /// <summary>The clock. Its date and time show how long the machine slept, which its timestamps may not.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
-    /// <summary>Told what somebody looking into a failed login should know. Called on any thread, and must not wait or throw.</summary>
+    /// <summary>Told what somebody looking into a failed login, or packets the system refuses to send, should know. Called on any thread, and must not wait or throw.</summary>
     public Action<string>? Log { get; init; }
 
     internal Func<TimeSpan>? StoodStill { get; init; }

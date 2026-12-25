@@ -145,7 +145,7 @@ Keep `root.key` offline. Revocation is not checked, so give certificates short l
 Every login goes over TLS to `Listen`. Then the client tries the UDP port, and after 3 seconds without an answer it stays on TLS. The application does nothing different, and `Connection.Stats.IsOnUdp` says which it is. Open both the TCP and the UDP port in the firewall.
 
 - Without `UdpPorts` everyone stays on TLS.
-- A machine with several addresses of one family names the one clients dial in `UdpAddress`.
+- A machine with several IPv4 or several IPv6 addresses names the one clients dial in `UdpAddresses`, one of each family at most.
 - Where a router or container publishes other ports than the server opens, name them in `PublishedUdpPorts`.
 
 A browser has only WebSockets. The listener speaks plain HTTP, so put a proxy that ends TLS in front of it:

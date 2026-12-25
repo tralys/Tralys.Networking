@@ -35,22 +35,39 @@ internal sealed class SystemNetwork : IClientNetwork, IServerNetwork
 
     public IUdpPort OpenUdp(NetServerOptions options, int worker)
     {
-        var local = options.UdpEndPoint(worker);
+        var ends = options.UdpEndPoints(worker);
         if (worker == 0 && options.Log is { } log)
-            WarnOfAddresses(local.Address, log);
-        var port = new UdpSocket(local, options.SocketBuffer);
-        if (port.BufferBytes < options.SocketBuffer)
+            WarnOfAddresses(ends, log);
+        IUdpPort port;
+        int granted;
+        if (ends is [var v4, var v6])
+        {
+            var pair = UdpPair.Open(v4, v6, options.SocketBuffer);
+            (port, granted) = (pair, pair.BufferBytes);
+        }
+        else
+        {
+            var socket = new UdpSocket(ends[0], options.SocketBuffer);
+            (port, granted) = (socket, socket.BufferBytes);
+        }
+        if (granted < options.SocketBuffer)
             options.Log?.Invoke(
-                $"UDP port {port.Port} got a buffer of {port.BufferBytes:N0} bytes, not {options.SocketBuffer:N0}: raise the system's limit"
+                $"UDP port {port.Port} got a buffer of {granted:N0} bytes, not {options.SocketBuffer:N0}: raise the system's limit"
             );
         return port;
     }
 
     // The system picks where an answer leaves from, and a client drops one from elsewhere than it asked (M7).
-    static void WarnOfAddresses(IPAddress address, Action<string> log)
+    static void WarnOfAddresses(IPEndPoint[] ends, Action<string> log)
     {
-        if (!(address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)))
+        var unnamed = ends.Select(end => end.Address)
+            .Where(one => one.Equals(IPAddress.Any) || one.Equals(IPAddress.IPv6Any))
+            .Select(one => one.AddressFamily)
+            .ToHashSet();
+        if (unnamed.Count == 0)
             return;
+        if (ends.Length == 1)
+            unnamed.Add(AddressFamily.InterNetwork);
         NetworkInterface[] interfaces;
         try
         {
@@ -68,9 +85,9 @@ internal sealed class SystemNetwork : IClientNetwork, IServerNetwork
             .Where(one => !IPAddress.IsLoopback(one) && !one.IsIPv6LinkLocal)
             .CountBy(one => one.AddressFamily);
         foreach (var (family, count) in own)
-            if (count > 1)
+            if (count > 1 && unnamed.Contains(family))
                 log(
-                    $"this machine has {count} {family} addresses, and UDP answers from one of them: name it in {nameof(NetServerOptions.UdpAddress)}, or whoever dials another stays on TLS. Where a router or a container host translates the address, there is nothing to do"
+                    $"this machine has {count} {family} addresses, and UDP answers from one of them: name it in {nameof(NetServerOptions.UdpAddresses)}, or whoever dials another stays on TLS. Where a router or a container host translates the address, there is nothing to do"
                 );
     }
 }

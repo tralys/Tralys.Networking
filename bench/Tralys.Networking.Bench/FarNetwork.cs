@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Tralys.Networking.Endpoints;
 using Tralys.Networking.Links;
 using Tralys.Networking.Packets;
@@ -38,6 +39,7 @@ sealed class FarNetwork(long roundTrip, double loss, int seed) : IClientNetwork
         readonly Queue<(long At, byte[] Bytes, int Length, NetAddress Target)> going = new();
 
         public int Port => port.Port;
+        public bool IsDead => port.IsDead;
 
         public bool Wait(int microseconds)
         {
@@ -58,7 +60,7 @@ sealed class FarNetwork(long roundTrip, double loss, int seed) : IClientNetwork
             return true;
         }
 
-        public void Send(ReadOnlySpan<byte> run, NetAddress target)
+        public SocketError Send(ReadOnlySpan<byte> run, NetAddress target)
         {
             while (!run.IsEmpty)
             {
@@ -71,6 +73,7 @@ sealed class FarNetwork(long roundTrip, double loss, int seed) : IClientNetwork
                 }
                 run = run[length..];
             }
+            return SocketError.Success;
         }
 
         void Move()

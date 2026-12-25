@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -30,8 +31,8 @@ public sealed record NetServerOptions
     /// <summary>One UDP port for each worker, or none to stay on TLS. Port 0 takes any free one.</summary>
     public IReadOnlyList<ushort> UdpPorts { get; init; } = [];
 
-    /// <summary>The address the UDP ports are opened on, when it is not <see cref="Listen"/>'s. A machine with several addresses of one family has to name the one clients dial, or those who dial another stay on TLS. In a container leave it out: the host translates the address, and the public one cannot be opened there.</summary>
-    public IPAddress? UdpAddress { get; init; }
+    /// <summary>The addresses the UDP ports are opened on, at most one of IPv4 and one of IPv6, when they are not <see cref="Listen"/>'s. A family without one is served where <see cref="Listen"/> serves it. A machine with several addresses of one family has to name the one clients dial, or those who dial another stay on TLS. In a container leave them out: the host translates the address, and the public one cannot be opened there.</summary>
+    public IReadOnlyList<IPAddress> UdpAddresses { get; init; } = [];
 
     /// <summary>The UDP ports clients are told, where a router or container publishes others than <see cref="UdpPorts"/>.</summary>
     public IReadOnlyList<ushort>? PublishedUdpPorts { get; init; }
@@ -112,8 +113,36 @@ public sealed record NetServerOptions
     internal EntropySource Entropy { get; init; } = RandomNumberGenerator.Fill;
     internal IServerNetwork Network { get; init; } = SystemNetwork.Instance;
 
-    internal IPEndPoint UdpEndPoint(int worker) =>
-        new(UdpAddress ?? Listen.Address, UdpPorts[worker]);
+    // IPv4's before IPv6's. IPv6's any address alone stands for both families.
+    internal IPEndPoint[] UdpEndPoints(int worker)
+    {
+        IPAddress?[] addresses =
+            UdpAddresses.Count == 0
+                ? [Listen.Address]
+                :
+                [
+                    UdpAddressOf(AddressFamily.InterNetwork),
+                    UdpAddressOf(AddressFamily.InterNetworkV6),
+                ];
+        return
+        [
+            .. addresses
+                .OfType<IPAddress>()
+                .Select(address => new IPEndPoint(address, UdpPorts[worker])),
+        ];
+    }
+
+    IPAddress? UdpAddressOf(AddressFamily family)
+    {
+        if (UdpAddresses.FirstOrDefault(one => one.AddressFamily == family) is { } named)
+            return named;
+        var isAny = Listen.Address.Equals(IPAddress.IPv6Any);
+        if (isAny && family == AddressFamily.InterNetwork)
+            return IPAddress.Any;
+        return Listen.Address.AddressFamily == family && (!isAny || Socket.OSSupportsIPv6)
+            ? Listen.Address
+            : null;
+    }
 
     long LeastSendMemory =>
         Math.Max((long)MaxConnections * BlocksPerConnection * Block.Size, AfterLogin.Queue);
@@ -154,6 +183,11 @@ public sealed record NetServerOptions
             AreApart(UdpPorts.Where(port => port != 0)),
             nameof(UdpPorts),
             "names a port for two workers"
+        );
+        Checks.That(
+            UdpAddresses.DistinctBy(one => one.AddressFamily).Count() == UdpAddresses.Count,
+            nameof(UdpAddresses),
+            "names two addresses of one family"
         );
         Checks.Fingerprints(Fingerprints);
         BeforeLogin.Validate(nameof(BeforeLogin));

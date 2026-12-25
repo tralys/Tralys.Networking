@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Tralys.Networking.Testing;
 using Tralys.Networking.Tests.Endpoints;
 
@@ -61,6 +62,50 @@ public class RouteTests
         var took = place.Until(() => place.AtServer.Has(ReceivedKind.AddressChanged));
 
         await Assert.That(took.TotalSeconds).IsLessThan(0.5);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: a session opens another socket at once when the system says that the one in use leads nowhere, and only then: $says"
+    )]
+    [Arguments(SocketError.NotConnected, true)]
+    [Arguments(SocketError.NetworkUnreachable, true)]
+    [Arguments(SocketError.AddressNotAvailable, true)]
+    [Arguments(SocketError.WouldBlock, false)]
+    public async Task LosesItsSocket(SocketError says, bool isLost)
+    {
+        using var place = new SimPlace(60);
+        var network = new TwoFamilies();
+        var client = place.Connect(wifi, change: network.Under);
+        place.Until(() => client.IsUp && place.AtServer.Has(ReceivedKind.Up));
+        place.Pass(TimeSpan.FromSeconds(1));
+        var before = network.Opened;
+        network.Refuses = says;
+        client.Connection.Append([1]);
+        // Silence would show after 2 s.
+        place.Pass(TimeSpan.FromSeconds(1.5));
+
+        await Assert.That(network.Opened - before).IsEqualTo(isLost ? 1 : 0);
+        await Assert.That(place.AtServer.Has(ReceivedKind.Message)).IsEqualTo(isLost);
+    }
+
+    [Test]
+    [DisplayName("What a client's system refuses to send is told within a minute, with the reason")]
+    public async Task RefusedSends()
+    {
+        using var place = new SimPlace(61);
+        var network = new TwoFamilies();
+        var told = new List<string>();
+        var client = place.Connect(
+            wifi,
+            change: options => network.Under(options) with { Log = told.Add }
+        );
+        place.Until(() => client.IsUp);
+        network.Refuses = SocketError.AccessDenied;
+        place.Pass(TimeSpan.FromSeconds(61));
+
+        await Assert.That(told.Count).IsEqualTo(1);
+        await Assert.That(told[0]).Contains(nameof(SocketError.AccessDenied));
     }
 
     [Test]

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Dialling;
 using Tralys.Networking.Engine;
@@ -131,6 +132,8 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
         for (var number = -1; Next(number) is { } next; )
         {
             number = next.Number;
+            if (next.Port.IsDead)
+                continue;
             for (
                 var left = worker.Clock.PacketsPerPass;
                 left > 0 && Find(number) is { } open;
@@ -146,6 +149,8 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
                 else
                     Core?.OnPacket(incoming.AsSpan(0, length), new Route(default, number), now);
             }
+            if (next.Port.IsDead && Core is { } core && core.Active.Socket == number)
+                core.OnNetworkChanged(now);
         }
     }
 
@@ -180,8 +185,18 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
 
     protected override void Send(ReadOnlySpan<byte> packets, Route to)
     {
-        if (Find(to.Socket) is { } open)
-            open.Port.Send(packets, open.Server);
+        if (Find(to.Socket) is not { } open)
+            return;
+        var refused = open.Port.Send(packets, open.Server);
+        if (refused == SocketError.Success)
+            return;
+        worker.Counters.Add(Counted.SendErrors, refused);
+        if (
+            refused is SocketError.NetworkUnreachable or SocketError.AddressNotAvailable
+            && Core is { IsSilent: false } core
+            && core.Active.Socket == to.Socket
+        )
+            core.OnNetworkChanged(worker.Clock.Now);
     }
 
     protected override void Report()

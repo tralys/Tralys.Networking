@@ -21,6 +21,7 @@ internal sealed class ClientWorker(NetClientOptions options, Lane<Hardware> lane
     int isQuiet = 1;
 
     public NetClientOptions Options => options;
+    public Counters Counters { get; } = new(options.Log, options.Time);
 
     // Any thread.
     public bool IsDisposed => Lane.IsDisposed;
@@ -123,6 +124,7 @@ internal sealed class ClientWorker(NetClientOptions options, Lane<Hardware> lane
         lock (gate)
             Volatile.Write(ref isQuiet, isTold && begun.Count == 0 ? 1 : 0);
         base.EndPass(now);
+        Counters.Tell();
     }
 
     protected override void OnFault(Exception fault) =>

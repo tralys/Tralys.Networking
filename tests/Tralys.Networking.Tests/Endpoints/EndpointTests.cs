@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Security;
@@ -259,12 +260,15 @@ public class EndpointTests
         {
             public int Port => port.Port;
 
+            public bool IsDead => port.IsDead;
+
             public bool Wait(int microseconds) => port.Wait(microseconds);
 
             public bool TryReceive(Span<byte> target, out int length, out NetAddress sender) =>
                 port.TryReceive(target, out length, out sender);
 
-            public void Send(ReadOnlySpan<byte> run, NetAddress target) => port.Send(run, target);
+            public SocketError Send(ReadOnlySpan<byte> run, NetAddress target) =>
+                port.Send(run, target);
 
             public void Dispose()
             {
@@ -299,6 +303,115 @@ public class EndpointTests
 
         await Assert.That(connection.Stats.IsOnUdp).IsTrue();
         await Assert.That(IPAddress.IsLoopback(tap.OpenedOn ?? IPAddress.Any)).IsTrue();
+    }
+
+    // The real network, whose UDP socket says from some moment on what a test wants.
+    sealed class FrailNetwork : IServerNetwork
+    {
+        public SocketError Says { get; set; }
+
+        public IUdpPort OpenUdp(NetServerOptions options, int worker) =>
+            new Frail(this, SystemNetwork.Instance.OpenUdp(options, worker));
+
+        public IAcceptor Listen(NetServerOptions options, Door door) =>
+            SystemNetwork.Instance.Listen(options, door);
+
+        sealed class Frail(FrailNetwork network, IUdpPort port) : IUdpPort
+        {
+            public int Port => port.Port;
+
+            public bool IsDead => network.Says == SocketError.NotConnected;
+
+            public bool Wait(int microseconds) => !IsDead && port.Wait(microseconds);
+
+            public bool TryReceive(Span<byte> target, out int length, out NetAddress sender)
+            {
+                (length, sender) = (0, default);
+                return !IsDead && port.TryReceive(target, out length, out sender);
+            }
+
+            public SocketError Send(ReadOnlySpan<byte> run, NetAddress target) =>
+                network.Says == SocketError.Success ? port.Send(run, target) : network.Says;
+
+            public void Dispose() => port.Dispose();
+        }
+    }
+
+    [Test]
+    [DisplayName(
+        "A server whose UDP socket the system took away says so once, and whoever comes stays on TLS without waiting"
+    )]
+    public async Task LostSocket()
+    {
+        var told = new ConcurrentQueue<string>();
+        var network = new FrailNetwork();
+        using var place = new RealPlace(options =>
+            options with
+            {
+                Network = network,
+                Log = told.Enqueue,
+            }
+        );
+        network.Says = SocketError.NotConnected;
+        place.Step();
+        var (_, heard, connection) = place.Connect();
+        var took = place.Until(() => heard.Count > 0);
+
+        await Assert.That(heard[0].Kind).IsEqualTo(ReceivedKind.Up);
+        await Assert.That(connection.Stats.IsOnUdp).IsFalse();
+        await Assert.That(took.TotalSeconds).IsLessThan(2.5);
+        await Assert.That(told.Count(line => line.Contains("took the socket"))).IsEqualTo(1);
+    }
+
+    [Test]
+    [DisplayName("What a server's system refuses to send is told within a minute, with the reason")]
+    public async Task RefusedSends()
+    {
+        var told = new ConcurrentQueue<string>();
+        var time = new BentTime();
+        var network = new FrailNetwork();
+        using var place = new RealPlace(options =>
+            options with
+            {
+                Network = network,
+                Log = told.Enqueue,
+                Time = time,
+            }
+        );
+        var client = place.Connect();
+        var atServer = place.LogIn(client);
+        network.Says = SocketError.AccessDenied;
+        atServer.Append([1]);
+        place.Step();
+        time.Pass(seconds: 61);
+        place.Until(() => told.Any(line => line.StartsWith("SendErrors")));
+
+        await Assert
+            .That(told.Single(line => line.StartsWith("SendErrors")))
+            .Contains(nameof(SocketError.AccessDenied));
+    }
+
+    [Test]
+    [DisplayName(
+        "M7: a server that names its address of one family serves the other family on the same port: named $named"
+    )]
+    [Arguments("127.0.0.1")]
+    [Arguments("::1")]
+    public async Task NamedAddress(string named)
+    {
+        using var place = new RealPlace(options =>
+            options with
+            {
+                UdpAddresses = [IPAddress.Parse(named)],
+            }
+        );
+        var port = place.Server.LocalEndPoint.Port;
+        var v4 = place.Connect(at: new NetEndpoint("127.0.0.1", port));
+        var v6 = place.Connect(at: new NetEndpoint("::1", port));
+        place.Until(() => v4.IsUp && v6.IsUp);
+
+        await Assert.That(v4.Connection.Stats.IsOnUdp).IsTrue();
+        await Assert.That(v6.Connection.Stats.IsOnUdp).IsTrue();
     }
 
     [Test]
@@ -1108,6 +1221,7 @@ public class EndpointTests
     [Arguments("ReceivedBytes")]
     [Arguments("NotLoggedIn")]
     [Arguments("Certificate")]
+    [Arguments("UdpAddresses")]
     public async Task Validates(string setting)
     {
         using var certificates = new Certificates();
@@ -1132,6 +1246,7 @@ public class EndpointTests
             },
             "BeforeLogin" => options with { BeforeLogin = new NetLimits(1_000, 8_000, 100_000) },
             "ReceivedBytes" => options with { ReceivedBytes = 65_536 },
+            "UdpAddresses" => options with { UdpAddresses = [IPAddress.Any, IPAddress.Loopback] },
             _ => options with { Certificate = expired },
         };
 

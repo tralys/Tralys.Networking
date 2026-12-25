@@ -62,7 +62,11 @@ public class UdpSocketTests
     [DisplayName("M7: on a system without IPv6 a socket still serves IPv4")]
     public async Task WithoutV6()
     {
-        using var server = new UdpSocket(new(IPAddress.IPv6Any, 0), 1 << 16, isV6: false);
+        using var server = new UdpSocket(
+            new(IPAddress.IPv6Any, 0),
+            1 << 16,
+            AddressFamily.InterNetwork
+        );
         using var client = Open();
         var target = NetAddress.From(new IPEndPoint(IPAddress.Loopback, server.Port));
         client.Send([1, 2, 3], target);
@@ -156,11 +160,91 @@ public class UdpSocketTests
         client.Send([1], default);
         client.Send(new byte[5_000], new NetAddress(0, 0));
         var nowhere = NetAddress.From(new IPEndPoint(IPAddress.Broadcast, 9));
-        client.Send([1], nowhere);
-        client.Send(new byte[5_000], nowhere);
+        SocketError[] refused =
+        [
+            client.Send([1], nowhere),
+            client.Send(new byte[5_000], nowhere),
+            client.Send([1], target),
+        ];
 
-        await Assert.That(ReceiveAll(server, 1).Single().Length).IsEqualTo(2);
+        await Assert.That(refused[2]).IsEqualTo(SocketError.Success);
+        // Windows takes a broadcast nobody allowed, and drops it.
+        if (OperatingSystem.IsLinux())
+            await Assert.That(refused[..2]).All(one => one == SocketError.AccessDenied);
+        await Assert.That(ReceiveAll(server, 1)[0].Length).IsEqualTo(2);
         await Assert.That(client.CanSegment).IsEqualTo(OperatingSystem.IsLinux());
+    }
+
+    [Test]
+    [RunOn(TUnit.Core.Enums.OS.Linux)]
+    [DisplayName("A socket that the system took away is dead, and has nothing to read any more")]
+    public async Task TakenAway()
+    {
+        using var udp = Open();
+        SocketOf(udp).Dispose();
+        // Linux says of one that was never connected what iOS says of one it took: always something to read, and an error for whoever does.
+        SocketOf(udp) = new Socket(
+            AddressFamily.InterNetworkV6,
+            SocketType.Stream,
+            ProtocolType.Tcp
+        );
+        var seemsToHaveSome = udp.Wait(0);
+        var hasSome = udp.TryReceive(new byte[10], out _, out _);
+
+        await Assert.That(seemsToHaveSome).IsTrue();
+        await Assert.That(hasSome).IsFalse();
+        await Assert.That(udp.IsDead).IsTrue();
+        await Assert.That(udp.Wait(0)).IsFalse();
+    }
+
+    [Test]
+    [RunOn(TUnit.Core.Enums.OS.Linux)]
+    [DisplayName("An error that somebody else can cause ends no socket")]
+    public async Task Reported()
+    {
+        using var udp = Open();
+        using var peer = new Socket(
+            AddressFamily.InterNetworkV6,
+            SocketType.Dgram,
+            ProtocolType.Udp
+        );
+        var at = new IPEndPoint(IPAddress.IPv6Loopback, Endpoints.BothFamilies.FreePort());
+        // Only a connected one hears that nobody is there.
+        SocketOf(udp).Connect(at);
+        udp.Send([1], NetAddress.From(at));
+        peer.Bind(at);
+        peer.SendTo([1, 2], new IPEndPoint(IPAddress.IPv6Loopback, udp.Port));
+        var lengths = ReceiveAll(udp, 2).Select(packet => packet.Length).ToList();
+
+        await Assert.That(lengths).IsEquivalentTo([0, 2], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [DisplayName("M7: a flood on one family does not keep the other from being read")]
+    public async Task TakesTurns()
+    {
+        using var pair = UdpPair.Open(
+            new IPEndPoint(IPAddress.Loopback, 0),
+            new IPEndPoint(IPAddress.IPv6Loopback, 0),
+            1 << 18
+        );
+        using var client = Open();
+        foreach (var flooded in (IPAddress[])[IPAddress.Loopback, IPAddress.IPv6Loopback])
+        {
+            var other = flooded.Equals(IPAddress.Loopback)
+                ? IPAddress.IPv6Loopback
+                : IPAddress.Loopback;
+            for (var i = 0; i < 100; i++)
+                client.Send([1], NetAddress.From(new IPEndPoint(flooded, pair.Port)));
+            client.Send([1, 2], NetAddress.From(new IPEndPoint(other, pair.Port)));
+            var buffer = new byte[10];
+            var before = 0;
+            while (pair.TryReceive(buffer, out var length, out _) && length == 1)
+                before++;
+            while (pair.TryReceive(buffer, out _, out _)) { }
+
+            await Assert.That(before).IsLessThan(50);
+        }
     }
 
     [Test]
