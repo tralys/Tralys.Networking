@@ -1,6 +1,6 @@
 # Third-party notices
 
-The packages contain no code of another project, and depend on none. The library was written from the standards. The source of Valve's GameNetworkingSockets was never read.
+The packages contain no code of another project, and depend on none. The library was written from the standards.
 
 ## In the tests
 
@@ -22,4 +22,4 @@ Building the tests on Linux fetches two libraries at fixed commits and compiles 
 | Asking the next address 250 ms after the last | RFC 8305 (Happy Eyeballs) |
 | Timers on a wheel | Varghese and Lauck, *Hashed and Hierarchical Timing Wheels*, 1987 |
 | The random numbers of the simulated network | SplitMix64, by Steele, Lea and Flood, 2014 |
-| Tests for known weaknesses | The published security advisories of quic-go, quinn, quicly and quiche. Their code was not used |
+| Tests for known weaknesses | The published security advisories of other QUIC implementations |

@@ -2,15 +2,11 @@
 
 What it does: `README.md`. It is also the nuget.org page of all three packages, so it stays consumer-facing, and relative links break there. `docs/protocol.md` is the specification: behaviour and specification change together, and tests name its rules (S, M, T, C, H) and sections. This file covers working in the repo.
 
-## Cleanroom
-
-Never read the source of Valve's GameNetworkingSockets. Other libraries are compared with, never copied.
-
 ## Build and test
 
-- `dotnet build Tralys.Networking.slnx`. Warnings are errors. On Linux it needs `gcc` and `git`, and the first build fetches ngtcp2 and dwnx, pinned, into `artifacts/`.
+- `dotnet build Tralys.Networking.slnx`. Warnings are errors. On Linux it needs `gcc` and `git`, and the first build fetches the judges' sources, pinned, into `artifacts/`.
 - `dotnet run --project tests/Tralys.Networking.Tests --no-build -- --treenode-filter '/*/*/((*)&(!BoundaryTests)&(!StressTests))/*'`, never `dotnet test`. Then the same with `'/*/*/(BoundaryTests|StressTests)/*'`, which takes every core. `'/*/*/StreamTests/*'` runs one class.
-- `dotnet run --project tests/Tralys.Networking.Judge.Tests --no-build`, on Linux: our engines against ngtcp2 on UDP and `dwnx` on TLS, in both roles. A difference is settled by the text of the standard, not by either of them.
+- `dotnet run --project tests/Tralys.Networking.Judge.Tests --no-build`, on Linux: our engines against somebody else's, on UDP and on TLS, in both roles. A difference is settled by the text of the standard, not by either side.
 - `dotnet publish tests/Tralys.Networking.Aot.Smoke -c Release`, then run the published binary.
 - `dotnet tool restore`, then `dotnet csharpier format <files>`. CI refuses unformatted ones.
 - The full check is the steps in `.github/workflows/ci.yml`.

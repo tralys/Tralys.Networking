@@ -20,7 +20,7 @@ Every MUST of these standards that applies is met, with three departures: the wi
 
 TLS over TCP hands both ends their UDP keys, because .NET cannot run QUIC's own handshake in managed code and a TCP link is needed anyway where UDP is blocked. In exchange:
 
-- Public QUIC test suites cannot run against us. Real ngtcp2, started with our keys, takes their place, and `dwnx` for §9.
+- Public QUIC test suites cannot run against us. Independent implementations, one started with our keys and one for §9, take their place.
 - There is no stateless reset. Clients of a server process that dies wait out the 20 s of M5.
 - A login takes four round trips after those of TCP and TLS.
 - The keys pass through application memory (§3.3).
