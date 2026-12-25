@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Udp;
 using TUnit.Assertions.Enums;
@@ -193,6 +195,24 @@ public class UdpSocketTests
         // SO_NO_CHECK: Linux splits nothing without a checksum, and refuses single packets too while the socket asks for it.
         void Refuse(bool isOn) =>
             SocketOf(client).SetRawSocketOption(1, 11, BitConverter.GetBytes(isOn ? 1 : 0));
+    }
+
+    [Test]
+    [RunOn(TUnit.Core.Enums.OS.Windows)]
+    [DisplayName("While a socket is open, a wait of a millisecond is not rounded up to 15")]
+    public async Task WaitsBriefly()
+    {
+        using var open = Open();
+        var bell = new Doorbell<Hardware>("bell", 0);
+        var took = new List<double>();
+        for (var i = 0; i < 51; i++)
+        {
+            var began = Stopwatch.GetTimestamp();
+            bell.Park(1);
+            took.Add(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+        }
+
+        await Assert.That(took.Order().ElementAt(25)).IsLessThan(8);
     }
 
     [Test]

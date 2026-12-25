@@ -19,6 +19,7 @@ internal sealed class UdpSocket : IUdpPort
     readonly SocketAddress to;
     readonly bool isV6;
     int runsUnsplit;
+    int holdsClock;
 
     public UdpSocket(IPEndPoint local, int bufferBytes, bool? isV6 = null)
     {
@@ -45,6 +46,8 @@ internal sealed class UdpSocket : IUdpPort
             socket.Dispose();
             throw;
         }
+        // Nothing wakes a worker for a packet: it looks every millisecond.
+        holdsClock = FineClock.Hold() ? 1 : 0;
     }
 
     IPAddress Local(IPAddress address) =>
@@ -163,5 +166,10 @@ internal sealed class UdpSocket : IUdpPort
                 or SocketError.AccessDenied
                 or SocketError.AddressNotAvailable;
 
-    public void Dispose() => socket.Dispose();
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref holdsClock, 0) != 0)
+            FineClock.LetGo();
+        socket.Dispose();
+    }
 }
