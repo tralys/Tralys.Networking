@@ -144,11 +144,17 @@ public sealed record NetServerOptions
             : null;
     }
 
+    // In whole blocks, as it is counted: one full queue beside everybody's own blocks.
     long LeastSendMemory =>
-        Math.Max((long)MaxConnections * BlocksPerConnection * Block.Size, AfterLogin.Queue);
+        (((long)MaxConnections * BlocksPerConnection) + BlocksOf(AfterLogin.Queue)) * Block.Size;
 
+    // Each worker has an equal share: a block for each of its connections, and one full window.
     long LeastReceiveMemory =>
-        Math.Max((long)MaxConnections * Block.Size, (long)AfterLogin.Window * Workers);
+        Workers
+        * (long)Block.Size
+        * (((MaxConnections - 1L) / Math.Max(1, Workers)) + 1 + BlocksOf(AfterLogin.Window));
+
+    static long BlocksOf(int bytes) => (bytes + Block.Size - 1L) / Block.Size;
 
     int LeastReceivedBytes =>
         (int)BitOperations.RoundUpToPowerOf2(2 * (uint)AfterLogin.LargestMessage);
@@ -158,6 +164,10 @@ public sealed record NetServerOptions
     public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Listen);
+        ArgumentNullException.ThrowIfNull(UdpPorts);
+        ArgumentNullException.ThrowIfNull(UdpAddresses);
+        ArgumentNullException.ThrowIfNull(Fingerprints);
+        ArgumentNullException.ThrowIfNull(Time);
         ArgumentOutOfRangeException.ThrowIfLessThan(Workers, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Workers, LoopSide<Hardware>.MostLanes);
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxConnections, 1);
@@ -185,6 +195,11 @@ public sealed record NetServerOptions
             "names a port for two workers"
         );
         Checks.That(
+            UdpAddresses.All(one => one is not null),
+            nameof(UdpAddresses),
+            "holds null, which is no address"
+        );
+        Checks.That(
             UdpAddresses.DistinctBy(one => one.AddressFamily).Count() == UdpAddresses.Count,
             nameof(UdpAddresses),
             "names two addresses of one family"
@@ -203,12 +218,12 @@ public sealed record NetServerOptions
         Checks.That(
             SendMemory >= LeastSendMemory,
             nameof(SendMemory),
-            $"must be at least {LeastSendMemory:N0} bytes for {MaxConnections:N0} connections"
+            $"must be at least {LeastSendMemory:N0} bytes, for {MaxConnections:N0} connections and one full queue"
         );
         Checks.That(
             ReceiveMemory >= LeastReceiveMemory,
             nameof(ReceiveMemory),
-            $"must hold {Block.Size:N0} bytes for each of {MaxConnections:N0} connections, and a whole window for each worker"
+            $"must be at least {LeastReceiveMemory:N0} bytes, for {MaxConnections:N0} connections and one full window for each worker"
         );
         foreach (
             var (gates, name) in new[]

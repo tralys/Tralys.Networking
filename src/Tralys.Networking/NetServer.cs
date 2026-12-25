@@ -103,6 +103,9 @@ public sealed class NetServer : IDisposable
     /// <summary>Whether anybody else may come in: true until <see cref="BeginDrain"/> or <see cref="Dispose"/>. Any thread.</summary>
     public bool IsAccepting => Door.IsOpen;
 
+    /// <summary>Whether <see cref="Dispose"/> was called, after which a worker has nothing left to do and its thread may end. Any thread.</summary>
+    public bool IsDisposed => Volatile.Read(ref isDisposed);
+
     /// <summary>How it is doing. Any thread.</summary>
     public ServerStats Stats
     {
@@ -136,11 +139,13 @@ public sealed class NetServer : IDisposable
     /// <summary>Serves one worker's connections. Never waits.</summary>
     /// <param name="worker">Which of the <see cref="NetServerOptions.Workers"/>, from 0. One thread each.</param>
     /// <returns>True when anything moved, so that it should be called again at once.</returns>
+    /// <exception cref="InvalidOperationException">Another thread is pumping or parking this worker.</exception>
     public bool PumpWorker(int worker) => workers[worker].Pump();
 
-    /// <summary>Blocks a worker's thread until <see cref="PumpWorker"/> may have something to do.</summary>
+    /// <summary>Blocks a worker's thread until <see cref="PumpWorker"/> may have something to do. Once <see cref="IsDisposed"/> it never will, and this returns within 50 ms.</summary>
     /// <param name="worker">Which of the workers.</param>
     /// <param name="atMost">How long, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+    /// <exception cref="InvalidOperationException">Another thread is pumping or parking this worker.</exception>
     public void ParkWorker(int worker, TimeSpan atMost) => workers[worker].Park(atMost);
 
     /// <summary>Makes the calling thread the loop's until the turn is disposed, for an application where one thread receives and another appends. It waits while another thread has its turn. One with a single loop thread never needs this.</summary>
@@ -194,10 +199,17 @@ public sealed class NetServer : IDisposable
 
     /// <summary>Sends what was appended, to these only.</summary>
     /// <param name="connections">Those who should not wait for the next full flush.</param>
+    /// <exception cref="ArgumentException">One of them is not this server's, and nothing was sent.</exception>
     /// <exception cref="InvalidOperationException">The loop is another thread's.</exception>
     public void Flush(ReadOnlySpan<Connection> connections)
     {
         thread.Check();
+        foreach (var connection in connections)
+            if (connection?.IsOf(loop) != true)
+                throw new ArgumentException(
+                    "holds a connection of another server or of a client",
+                    nameof(connections)
+                );
         var rings = 0UL;
         foreach (var connection in connections)
             rings |= loop.Flush(connection.Link);
@@ -252,12 +264,11 @@ public sealed class NetServer : IDisposable
         }
     }
 
-    /// <summary>Cuts everyone off, each still to be received as <see cref="ReceivedKind.Down"/>, and closes the ports. A worker's UDP port stays open until no thread is inside <see cref="PumpWorker"/> or <see cref="ParkWorker"/> for it.</summary>
+    /// <summary>Cuts everyone off, each still to be received as <see cref="ReceivedKind.Down"/>, and closes the ports. A worker's UDP port stays open until no thread is inside <see cref="PumpWorker"/> or <see cref="ParkWorker"/> for it. Any thread.</summary>
     public void Dispose()
     {
-        if (isDisposed)
+        if (Interlocked.Exchange(ref isDisposed, true))
             return;
-        isDisposed = true;
         LetNobodyIn();
         foreach (var worker in workers)
             worker.Dispose();

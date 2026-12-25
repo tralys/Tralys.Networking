@@ -41,6 +41,13 @@ public static class WebSocketClient
     {
         public IUdpPort? OpenUdp(IPAddress source, int bufferBytes) => null;
 
+        // Its query may hold a ticket, and what stands before the host a password.
+        public string NameOf(NetEndpoint server) =>
+            uri.GetComponents(
+                UriComponents.SchemeAndServer | UriComponents.Path,
+                UriFormat.UriEscaped
+            );
+
         public IPAddress? SourceTo(NetAddress to) => SystemNetwork.Instance.SourceTo(to);
 
         public Task<Dialled> Dial(
@@ -49,7 +56,7 @@ public static class WebSocketClient
             CancellationToken stop
         ) =>
             DialRounds.Run(
-                uri.ToString(),
+                NameOf(server),
                 options,
                 (reach, stop) => Open(options, reach, stop),
                 stop

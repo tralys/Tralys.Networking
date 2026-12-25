@@ -25,6 +25,7 @@ static class WebSocketHandshake
         WebSocketListenerOptions options,
         NetAddress peer,
         Func<NetAddress, bool> tryEnter,
+        Action<string> tellWhy,
         CancellationToken stop
     )
     {
@@ -49,7 +50,10 @@ static class WebSocketHandshake
             : $"HTTP/1.1 {refusal}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(answer), stop).ConfigureAwait(false);
         if (refusal is not null)
+        {
+            tellWhy($"a WebSocket was refused: {refusal.Split('\r')[0]}");
             return null;
+        }
         var rest = buffer[headEnd..length];
         return rest.Length == 0 ? stream : new Rest(stream, rest);
     }

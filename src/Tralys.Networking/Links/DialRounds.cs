@@ -41,6 +41,7 @@ internal sealed class DialRounds
     TimeSpan waited;
 
     ExceptionDispatchInfo? verdict;
+    Exception? failure;
 
     enum Standing
     {
@@ -88,6 +89,8 @@ internal sealed class DialRounds
                     standings.TryRemove(address, out _);
             if (await AskAll(stop).ConfigureAwait(false) is { } dialled)
                 return dialled;
+            if (!stop.IsCancellationRequested)
+                options.Failing?.Invoke(HasAny(Standing.Silent) ? null : failure);
             if (!HasAny(Standing.Silent) && options.Time.GetElapsedTime(began) >= speaksUpAfter)
                 verdict?.Throw();
             await Task.Delay(options.Entropy.Spread(pause), options.Time, stop)
@@ -110,7 +113,7 @@ internal sealed class DialRounds
                 }
                 catch (Exception failed) when (failed is SocketException or IOException)
                 {
-                    options.Log?.Invoke($"{server}: {failed.Message}");
+                    OnFailed(server, failed);
                     return null;
                 }
             var (address, all) = await attempt.Taken.ConfigureAwait(false);
@@ -122,18 +125,24 @@ internal sealed class DialRounds
                 catch (Exception failed)
                 {
                     var isStranger = failed is not (SocketException or IOException);
-                    OnFailed(address, isStranger ? failed : null);
+                    Judge(address, isStranger ? failed : null);
                     if (isStranger && (all.TrueForAll(IsStranger) || stop.IsCancellationRequested))
                         throw;
-                    options.Log?.Invoke($"{address}: {failed.Message}");
+                    OnFailed(address, failed);
                 }
             if (!all.Exists(IsFresh))
                 return null;
         }
     }
 
+    void OnFailed(object who, Exception failed)
+    {
+        failure = failed;
+        options.Log?.Invoke($"{who}: {Reason.Of(failed)}");
+    }
+
     // While one that hung up may be the server, nobody else's word ends the dial.
-    void OnFailed(IPAddress address, Exception? stranger)
+    void Judge(IPAddress address, Exception? stranger)
     {
         standings[address] = stranger is null ? Standing.HungUp : Standing.Stranger;
         verdict =

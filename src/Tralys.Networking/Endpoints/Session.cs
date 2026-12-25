@@ -64,6 +64,8 @@ internal abstract class Session<TSelf> : IDisposable
 
     protected bool IsClosed => closed is not null;
 
+    protected Exception? LinkFailure => stream?.Failure;
+
     // Never both: a login that ends on TLS has let go of the engine it tried UDP with.
     SessionEngine? Engine => Records ?? (SessionEngine?)Core;
 

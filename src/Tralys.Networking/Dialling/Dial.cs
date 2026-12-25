@@ -80,7 +80,8 @@ internal abstract class Dial(WorkerLink<Hardware> link, Dial.Stage first, long d
 
     protected virtual void OnWaiting(long now) { }
 
-    protected void End(DownCause cause) => End(CloseWord.Abort(CloseCode.LoginEnded, cause));
+    protected virtual void End(DownCause cause) =>
+        End(CloseWord.Abort(CloseCode.LoginEnded, cause));
 
     // An engine that is over already keeps its own reason (C2).
     protected void End(CloseWord word)

@@ -114,6 +114,8 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
 
     public void OnRefused(Refusal refusal) => Refused = refusal;
 
+    public void OnFailed(DownCause cause) { }
+
     public void CloseUdp() { }
 
     public QuicCore? CreateCore(Welcome welcome, UdpOffer offer, long now)

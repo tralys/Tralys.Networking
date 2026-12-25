@@ -18,6 +18,7 @@ internal enum Counted
 // What strangers and bad luck do. Counted always, told at most once a minute each.
 internal sealed class Counters(Action<string>? log, TimeProvider time)
 {
+    const int MostReasons = 4;
     static readonly TimeSpan between = TimeSpan.FromMinutes(1);
     static readonly Counted[] kinds = Enum.GetValues<Counted>();
 
@@ -26,6 +27,8 @@ internal sealed class Counters(Action<string>? log, TimeProvider time)
     readonly int[] errors = new int[kinds.Length];
     readonly long started = time.GetTimestamp();
     long tellAt;
+    readonly HashSet<string> reasons = [];
+    long reasonsSince;
 
     public long this[Counted what] => Interlocked.Read(ref counts[(int)what]);
 
@@ -39,6 +42,25 @@ internal sealed class Counters(Action<string>? log, TimeProvider time)
     {
         Volatile.Write(ref errors[(int)what], (int)error);
         Add(what);
+    }
+
+    // Any thread. At once, but each only once a minute and no more than a few, since strangers cause them at will.
+    public void TellWhy(string reason)
+    {
+        if (log is null)
+            return;
+        lock (reasons)
+        {
+            var now = time.GetElapsedTime(started).Ticks;
+            if (now - reasonsSince >= between.Ticks)
+            {
+                reasonsSince = now;
+                reasons.Clear();
+            }
+            if (reasons.Count == MostReasons || !reasons.Add(reason))
+                return;
+        }
+        log(reason);
     }
 
     // Any thread, as often as it likes.

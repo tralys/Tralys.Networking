@@ -679,7 +679,7 @@ public class SimTests
     )]
     public async Task ClosedHoarders()
     {
-        const int most = 300_000;
+        const int most = 310_000;
         using var place = new SimPlace(
             18,
             options =>

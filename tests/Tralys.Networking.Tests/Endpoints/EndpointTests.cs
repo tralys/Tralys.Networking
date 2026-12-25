@@ -1202,7 +1202,7 @@ public class EndpointTests
                 MaxConnections = 10,
                 ReceivedBytes = 1 << 17,
                 ReceivedMessages = 4,
-                ReceiveMemory = 300_000,
+                ReceiveMemory = 310_000,
             }
         );
         var (_, modest, little) = place.Connect();

@@ -9,9 +9,12 @@ namespace Tralys.Networking.Endpoints;
 internal abstract class Worker<TSession> : IDisposable
     where TSession : Session<TSession>
 {
+    const int RestAfterDispose = 50;
+
     readonly TimerWheel<TSession> timers;
     readonly ConcurrentQueue<TSession> ready = new();
     readonly HashSet<TSession> touched = [];
+    readonly Signal rest = new();
     long planned;
     int servedCount;
 
@@ -57,7 +60,7 @@ internal abstract class Worker<TSession> : IDisposable
     // True when anything moved.
     public bool Pump()
     {
-        if (!Lane.TryEnter())
+        if (!TryEnter())
             return false;
         try
         {
@@ -72,8 +75,12 @@ internal abstract class Worker<TSession> : IDisposable
     // Waits for the bell or the next timer, and a millisecond at a time while there is a socket to watch.
     public void Park(TimeSpan atMost)
     {
-        if (!Lane.TryEnter())
+        if (!TryEnter())
+        {
+            // Its bell rings for good, and a loop that asks nothing else would spin.
+            rest.Wait(Math.Min(Micros.ToMilliseconds(atMost), RestAfterDispose));
             return;
+        }
         try
         {
             var untilTimer = Clock.Until(timers.NextAt()) / Micros.Millisecond;
@@ -179,6 +186,16 @@ internal abstract class Worker<TSession> : IDisposable
     {
         if (Lane.Dispose())
             CleanUp();
+    }
+
+    // False once it is disposed.
+    bool TryEnter()
+    {
+        if (Lane.TryEnter())
+            return true;
+        if (Lane.IsDisposed)
+            return false;
+        throw new InvalidOperationException("two threads pump or park one worker at once");
     }
 
     void Leave()

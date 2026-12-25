@@ -8,12 +8,12 @@ namespace Tralys.Networking.Endpoints;
 // A connection that has no link yet: its server's name is looked up, and TLS set up, on the thread pool.
 internal sealed class ClientDialling : IDisposable
 {
-    const string NoAnswer = "no answer in time";
-
     readonly CancellationTokenSource stopping;
     readonly TimeProvider time;
     readonly long began;
     readonly Task<Dialled> task;
+    readonly NetClientOptions options;
+    Exception? lastFailure;
 
     public ClientDialling(
         Connection connection,
@@ -23,11 +23,19 @@ internal sealed class ClientDialling : IDisposable
         Action ready
     )
     {
-        (Connection, Hello, time) = (connection, hello, options.Time);
+        (Connection, Hello, Server) = (connection, hello, server);
+        (this.options, time) = (options, options.Time);
         Link = new WorkerLink<Hardware>(connection.Link);
         began = time.GetTimestamp();
         stopping = new CancellationTokenSource(NetTiming.Login, options.Time);
-        task = options.Network.Dial(server, options, stopping.Token);
+        task = options.Network.Dial(
+            server,
+            options with
+            {
+                Failing = failed => Volatile.Write(ref lastFailure, failed),
+            },
+            stopping.Token
+        );
         // Not every system lets go of a lookup that is called off, and the caller is not to wait for it.
         stopping.Token.Register(ready);
         // Rung once it is over for all to see, not a moment before.
@@ -42,6 +50,7 @@ internal sealed class ClientDialling : IDisposable
     public Connection Connection { get; }
     public WorkerLink<Hardware> Link { get; }
     public Hello Hello { get; }
+    public NetEndpoint Server { get; }
     public long Spent => time.GetElapsedTime(began).Ticks / TimeSpan.TicksPerMicrosecond;
 
     public bool TryFinish(out Dialled? dialled)
@@ -68,10 +77,23 @@ internal sealed class ClientDialling : IDisposable
             AuthenticationException => DownCause.Fault,
             _ => DownCause.Lost,
         };
-        Connection.RefusalText = failure?.Message ?? NoAnswer;
+        failure ??= Volatile.Read(ref lastFailure);
+        SayWhy(Connection, Server, options, failure is null ? Reason.NoAnswer : Reason.Of(failure));
         Link.MarkDown(CloseWord.Abort(NetReason.LoginEnded, cause));
         Dispose();
         return true;
+    }
+
+    // Before it is marked Down, or the loop could read the text too soon.
+    public static void SayWhy(
+        Connection connection,
+        NetEndpoint server,
+        NetClientOptions options,
+        string why
+    )
+    {
+        connection.RefusalText = why;
+        options.Log?.Invoke($"the login at {options.Network.NameOf(server)} failed: {why}");
     }
 
     public void End()

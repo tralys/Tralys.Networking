@@ -116,6 +116,8 @@ public sealed class Connection
 
     internal Link<Hardware> Link { get; }
 
+    internal bool IsOf(LoopSide<Hardware> endpoint) => loop == endpoint;
+
     // What the client said in its hello, handed out with Up.
     internal byte[] Hello { get; set; } = [];
     internal string RefusalText { get; set; } = "";

@@ -27,6 +27,9 @@ public sealed class WebSocketListener : IDisposable
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(options);
         (door, this.options) = (server.Door, options);
+        ArgumentNullException.ThrowIfNull(options.Listen, nameof(options.Listen));
+        ArgumentNullException.ThrowIfNull(options.Path, nameof(options.Path));
+        ArgumentNullException.ThrowIfNull(options.AllowedOrigins, nameof(options.AllowedOrigins));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MostOpening, 1);
         Checks.That(
             IsPath(options.Path),
@@ -100,7 +103,7 @@ public sealed class WebSocketListener : IDisposable
             using var tooLate = new CancellationTokenSource(openWithin, door.Time);
             using var over = CancellationTokenSource.CreateLinkedTokenSource(stop, tooLate.Token);
             var opened = await WebSocketHandshake
-                .Answer(stream, options, peer, TryEnter, over.Token)
+                .Answer(stream, options, peer, TryEnter, door.TellWhy, over.Token)
                 .ConfigureAwait(false);
             if (opened is null)
                 return;

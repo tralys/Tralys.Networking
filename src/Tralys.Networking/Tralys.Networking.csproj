@@ -4,7 +4,7 @@
     <IsTrimmable>true</IsTrimmable>
     <NoWarn>$(NoWarn.Replace('CS1591', ''))</NoWarn>
     <IsPackable>true</IsPackable>
-    <Description>A managed, allocation-free game transport that follows QUIC: one reliable ordered stream of messages over UDP, TLS or WebSocket.</Description>
+    <Description>A managed game transport that follows QUIC: one reliable ordered stream of messages over UDP, TLS or WebSocket. Once warm, a packet on UDP allocates nothing.</Description>
   </PropertyGroup>
 
   <ItemGroup>

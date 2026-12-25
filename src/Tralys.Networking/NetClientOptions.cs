@@ -54,12 +54,19 @@ public sealed record NetClientOptions
     internal EntropySource Entropy { get; init; } = RandomNumberGenerator.Fill;
     internal Func<string, CancellationToken, Task<IPAddress[]>> Lookup { get; init; } =
         Dns.GetHostAddressesAsync;
+
+    // Told after each round of a dial why nobody was reached, or null while somebody may still answer.
+    internal Action<Exception?>? Failing { get; init; }
     internal IClientNetwork Network { get; init; } = SystemNetwork.Instance;
 
     /// <summary>Throws when a setting cannot work, as <see cref="NetClient"/>'s constructor does.</summary>
     /// <exception cref="ArgumentException">It names the setting.</exception>
     public void Validate()
     {
+        ArgumentNullException.ThrowIfNull(Roots);
+        ArgumentNullException.ThrowIfNull(BuildId);
+        ArgumentNullException.ThrowIfNull(Fingerprints);
+        ArgumentNullException.ThrowIfNull(Time);
         Limits.Validate(nameof(Limits));
         Checks.Received(ReceivedMessages, ReceivedBytes, Limits.LargestMessage);
         Checks.That(

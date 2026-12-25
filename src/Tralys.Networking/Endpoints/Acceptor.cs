@@ -69,6 +69,8 @@ internal sealed class Acceptor : IAcceptor
         {
             admission.TurnAway();
             isToldWhy = failed is AuthenticationException && heard is { HasAnswered: true };
+            if (isToldWhy)
+                door.TellWhy($"TLS with a client failed: {Reason.Of(failed)}");
         }
         admission.Leave();
         // First, or the stream closes the socket the polite way. That is for a client TLS has just told why: a reset may overtake it.

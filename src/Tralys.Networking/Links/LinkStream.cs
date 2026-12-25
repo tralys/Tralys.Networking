@@ -60,6 +60,9 @@ internal sealed class LinkStream : IDisposable
     }
 
     public bool HasFailedToWrite { get; private set; }
+
+    // What ended the reading, unless the peer did so in good order.
+    public Exception? Failure { get; private set; }
     public bool IsWriting => Volatile.Read(ref writing) != Idle;
 
     // The bytes stay valid until the next call.
@@ -79,7 +82,10 @@ internal sealed class LinkStream : IDisposable
         {
             length = read.GetResult();
         }
-        catch (Exception) { }
+        catch (Exception failed)
+        {
+            Failure = failed;
+        }
         hasEnded = length == 0;
         bytes = incoming.AsSpan(0, length);
         return hasEnded ? LinkRead.Ended : LinkRead.Bytes;
@@ -156,8 +162,9 @@ internal sealed class LinkStream : IDisposable
             // Told at once, on whatever thread: the caller's context may wait for this very link.
             read = transport.ReadAsync(incoming).ConfigureAwait(false).GetAwaiter();
         }
-        catch (Exception)
+        catch (Exception failed)
         {
+            Failure = failed;
             hasEnded = true;
             return;
         }

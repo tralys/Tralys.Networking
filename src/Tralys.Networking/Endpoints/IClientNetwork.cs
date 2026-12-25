@@ -8,6 +8,9 @@ internal interface IClientNetwork
 {
     Task<Dialled> Dial(NetEndpoint server, NetClientOptions options, CancellationToken stop);
 
+    // For a log line.
+    string NameOf(NetEndpoint server) => $"{server.Host}:{server.Port}";
+
     // The device's own address on the way there, or null when it has no way.
     IPAddress? SourceTo(NetAddress to);
 

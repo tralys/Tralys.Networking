@@ -49,6 +49,6 @@ public readonly ref struct Received
     /// <summary>With <see cref="ReceivedKind.Down"/>: the reason given, an application's or one of <see cref="NetReason"/>.</summary>
     public uint Reason { get; internal init; }
 
-    /// <summary>With <see cref="ReceivedKind.Down"/> at a client whose login failed: what the server said when it refused, or what went wrong on the way there where that is known. Otherwise empty. For a person to read.</summary>
+    /// <summary>With <see cref="ReceivedKind.Down"/> at a client whose login failed: what the server said when it refused, or what went wrong on the way there. Otherwise empty. For a person to read.</summary>
     public string Text { get; internal init; }
 }

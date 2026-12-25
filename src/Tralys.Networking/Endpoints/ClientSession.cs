@@ -17,6 +17,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
 
     readonly ClientWorker worker;
     readonly Connection connection;
+    readonly NetEndpoint endpoint;
 
     // Where the login's link reached the server, and what else the server's name stands for. UDP goes to the same hosts.
     readonly NetAddress server;
@@ -31,7 +32,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
     public ClientSession(ClientWorker worker, ClientDialling dialling, Dialled dialled, long now)
         : base(worker, dialled.Transport, dialling.Link)
     {
-        (this.worker, connection) = (worker, dialling.Connection);
+        (this.worker, connection, endpoint) = (worker, dialling.Connection, dialling.Server);
         (server, otherFamily) = (dialled.Server, dialled.OtherFamily);
         var left = Math.Max(1, NetTiming.LoginMicros - dialling.Spent);
         Dial = new ClientDial(this, Link, dialling.Hello, now, left);
@@ -167,6 +168,20 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
 
     // Before Down is, or the loop may hear of that without the text.
     public void OnRefused(Refusal refusal) => connection.RefusalText = refusal.Text;
+
+    public void OnFailed(DownCause cause) =>
+        ClientDialling.SayWhy(
+            connection,
+            endpoint,
+            worker.Options,
+            cause switch
+            {
+                DownCause.Timeout => Reason.NoAnswer,
+                DownCause.Fault => Reason.NotOurs,
+                _ when LinkFailure is { } failed => Reason.Of(failed),
+                _ => Reason.HungUp,
+            }
+        );
 
     protected override RecordCore? CreateRecords(long now) =>
         Dial.At != Dial.Stage.OnTls

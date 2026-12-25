@@ -32,6 +32,9 @@ public sealed class NetClient : IDisposable
     /// <summary>Whether every connection is over, and each server knows of it or can no longer be told. Until then <see cref="Pump"/> goes on telling it, and one that is let go of before may be kept by its server for <see cref="NetTiming.ServerSilence"/>. Any thread.</summary>
     public bool IsDrained => worker.IsQuiet;
 
+    /// <summary>Whether <see cref="Dispose"/> was called, after which there is nothing left to pump and a thread that does may end. Any thread.</summary>
+    public bool IsDisposed => worker.IsDisposed;
+
     /// <summary>Begins to log in, and returns at once. The connection is ready when <see cref="ReceivedKind.Up"/> is received, or over when <see cref="ReceivedKind.Down"/> is, within <see cref="NetTiming.Login"/>.</summary>
     /// <param name="server">Where to.</param>
     /// <param name="hello">The application's bytes for the server, at most 3,900. Nothing secret: put a login ticket into the first message.</param>
@@ -42,7 +45,7 @@ public sealed class NetClient : IDisposable
     public Connection Connect(NetEndpoint server, ReadOnlySpan<byte> hello)
     {
         thread.Check();
-        ObjectDisposedException.ThrowIf(worker.IsDisposed, this);
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(hello.Length, Prologue.LargestApplication);
         var options = worker.Options;
         var limits = options.Limits;
@@ -76,10 +79,12 @@ public sealed class NetClient : IDisposable
 
     /// <summary>Serves the connections. Never waits. Call it every frame, or on a thread of its own with <see cref="Park"/> in between.</summary>
     /// <returns>True when anything moved, so that it should be called again at once.</returns>
+    /// <exception cref="InvalidOperationException">Another thread is pumping or parking this client.</exception>
     public bool Pump() => worker.Pump();
 
-    /// <summary>Blocks the pumping thread until <see cref="Pump"/> may have something to do.</summary>
+    /// <summary>Blocks the pumping thread until <see cref="Pump"/> may have something to do. Once <see cref="IsDisposed"/> it never will, and this returns within 50 ms.</summary>
     /// <param name="atMost">How long, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+    /// <exception cref="InvalidOperationException">Another thread is pumping or parking this client.</exception>
     public void Park(TimeSpan atMost) => worker.Park(atMost);
 
     /// <summary>Makes the calling thread the loop's until the turn is disposed, for an application where one thread receives and another appends. It waits while another thread has its turn. One with a single loop thread never needs this.</summary>
@@ -110,6 +115,6 @@ public sealed class NetClient : IDisposable
         loop.Flush();
     }
 
-    /// <summary>Cuts every connection off. Each is still received as <see cref="ReceivedKind.Down"/>. To say goodbye first, close them and pump until <see cref="IsDrained"/>.</summary>
+    /// <summary>Cuts every connection off. Each is still received as <see cref="ReceivedKind.Down"/>. To say goodbye first, close them and pump until <see cref="IsDrained"/>. Any thread.</summary>
     public void Dispose() => worker.Dispose();
 }

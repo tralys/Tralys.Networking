@@ -11,6 +11,9 @@ internal interface IClientDialHost
 
     void OnRefused(Refusal refusal);
 
+    // It is about to end for no reason that anybody gave.
+    void OnFailed(DownCause cause);
+
     // It is to be TLS, and no UDP port is needed any more.
     void CloseUdp();
 }
@@ -59,6 +62,13 @@ internal sealed class ClientDial : Dial
     }
 
     protected override void OnGivenUp(CloseWord close) => End(close.Escalate());
+
+    protected override void End(DownCause cause)
+    {
+        if (Core is not { IsOver: true })
+            host.OnFailed(cause);
+        base.End(cause);
+    }
 
     protected override void OnWaiting(long now)
     {

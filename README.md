@@ -1,6 +1,6 @@
 # Tralys.Networking
 
-A network transport for games, in managed C#. A server and its clients exchange messages that arrive reliably, in order and encrypted. They travel over UDP in QUIC's packets, or over TLS where UDP is blocked. There is no native code, and once warm a packet costs no allocation.
+A network transport for games, in managed C#. A server and its clients exchange messages that arrive reliably, in order and encrypted. They travel over UDP in QUIC's packets, or over TLS where UDP is blocked. There is no native code, and once warm a packet on UDP costs no allocation.
 
 | Package | For |
 |---|---|
@@ -49,13 +49,18 @@ using var server = new NetServer(new NetServerOptions
 
 new Thread(() =>
 {
-    while (true)
+    while (!server.IsDisposed)
         if (!server.PumpWorker(0))
             server.ParkWorker(0, TimeSpan.FromMilliseconds(50));
-}) { IsBackground = true }.Start();
+}).Start();
 
-while (true)
+var isStopping = false;
+Console.CancelKeyPress += (_, key) => key.Cancel = isStopping = true;
+
+while (!server.IsDrained)
 {
+    if (isStopping && server.IsAccepting)
+        server.BeginDrain(reason: 0, atMost: TimeSpan.FromSeconds(5));
     while (server.TryReceive(out var received))
         switch (received.Kind)
         {
@@ -105,7 +110,7 @@ In a game, call `Flush`, `Pump` and `TryReceive` every frame and leave out `Park
 - `Append` copies the message into a queue and never waits. A connection whose queue overflows, at 2 MiB unless set, is closed with `DownCause.Overflow`.
 - `Admit` says that the application knows the client. Until then it may send messages of up to 8 KiB, then 64 KiB, and a full server may drop it for a newcomer. A real server reads a login ticket from the first message before it admits. The client cannot tell when that was, so it sends nothing larger until the server has answered.
 - `Received.Bytes` are valid until the next `TryReceive`.
-- To stop a server, call `BeginDrain` on the loop's thread, go on as before until `IsDrained`, then dispose it.
+- To stop a server, call `BeginDrain` on the loop's thread, go on as before until `IsDrained`, then dispose it. Its workers pump until then, and their threads end on `IsDisposed`, as a thread that pumps a client does on the client's.
 
 ## Threads
 
@@ -116,9 +121,9 @@ The library starts none, though logins run on .NET's thread pool. The applicatio
 | The loop, one | `TryReceive`, `Park`, `Flush`, `BeginDrain`, `Connect`, and everything on `Connection` |
 | One for each of `Workers` at a server | `PumpWorker` and `ParkWorker` with its own number |
 | At a client, the loop or one other | `Pump` and `Park` |
-| Any | `Connection.Close`, `IsOpen` and `Stats`, `NetServer.Stats`, `NetClient.OnNetworkChanged` and `OnAddressesChanged` |
+| Any | `Connection.Close`, `IsOpen` and `Stats`, `NetServer.Stats`, `NetClient.OnNetworkChanged` and `OnAddressesChanged`, and `IsDisposed` and `Dispose` on both |
 
-The first thread to use the loop keeps it, and any other gets an `InvalidOperationException`. Where one thread receives and another appends, each holds `using (server.TakeLoop())` meanwhile. The callbacks in the options may come on any thread, and must not wait.
+The first thread to use the loop keeps it, and any other gets an `InvalidOperationException`. So does a second thread that pumps or parks a worker, or a client, while the first is inside. Where one thread receives and another appends, each holds `using (server.TakeLoop())` meanwhile. The callbacks in the options may come on any thread, and must not wait.
 
 ## Certificates
 

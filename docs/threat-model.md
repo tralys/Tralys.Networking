@@ -30,6 +30,7 @@ Nobody outside the project has reviewed any of this. Tests hold most of the rule
 | Fill the server with half-open logins, or with refused or ended ones whose link stays open | Half of the places at most from one address or network, and eviction of those that are over or say nothing (H4) |
 | Keep out the players behind one's own address | A flood of 5,000 connections a second leaves each of them 90 ms to speak (H4). **Many times that is not stopped** |
 | Fill it with TLS handshakes | 1,024 unfinished at once, 8 s each, and at most a quarter of the cores computing |
+| Fill its log by failing in every way there is, or write lines into it | Four reasons a minute at most, each once, and nothing a client sent is quoted |
 | Make the server ask an address named in a certificate, and wait for it | Nothing a certificate names is ever fetched (H6) |
 | Send without end, to keep a worker from everybody else | Each session gets a few reads, then the others have their turn (H4) |
 | Break the UDP socket with packets that are too long, or with forged ICMP messages | An error such a packet or message can cause costs one failed read, and never ends the socket |

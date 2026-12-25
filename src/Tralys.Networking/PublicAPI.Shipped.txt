@@ -90,6 +90,7 @@ Tralys.Networking.NetClient
 Tralys.Networking.NetClient.Connect(Tralys.Networking.NetEndpoint server, System.ReadOnlySpan<byte> hello) -> Tralys.Networking.Connection!
 Tralys.Networking.NetClient.Dispose() -> void
 Tralys.Networking.NetClient.Flush() -> void
+Tralys.Networking.NetClient.IsDisposed.get -> bool
 Tralys.Networking.NetClient.IsDrained.get -> bool
 Tralys.Networking.NetClient.NetClient(Tralys.Networking.NetClientOptions! options) -> void
 Tralys.Networking.NetClient.OnAddressesChanged() -> void
@@ -148,6 +149,7 @@ Tralys.Networking.NetServer.Dispose() -> void
 Tralys.Networking.NetServer.Flush() -> void
 Tralys.Networking.NetServer.Flush(System.ReadOnlySpan<Tralys.Networking.Connection!> connections) -> void
 Tralys.Networking.NetServer.IsAccepting.get -> bool
+Tralys.Networking.NetServer.IsDisposed.get -> bool
 Tralys.Networking.NetServer.IsDrained.get -> bool
 Tralys.Networking.NetServer.LocalEndPoint.get -> System.Net.IPEndPoint!
 Tralys.Networking.NetServer.NetServer(Tralys.Networking.NetServerOptions! options) -> void

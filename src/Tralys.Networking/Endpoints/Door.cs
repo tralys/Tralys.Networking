@@ -32,6 +32,8 @@ internal sealed class Door(
         return true;
     }
 
+    public void TellWhy(string reason) => counters.TellWhy(reason);
+
     public void CountAcceptError() => counters.Add(Counted.AcceptErrors);
 
     public void Shut() => isShut = true;
