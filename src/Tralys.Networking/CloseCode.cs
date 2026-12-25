@@ -3,6 +3,7 @@ namespace Tralys.Networking;
 internal readonly record struct CloseCode(long Value, bool IsTransport)
 {
     public static readonly CloseCode NoError = new(0x00, true);
+    public static readonly CloseCode InternalError = new(0x01, true);
     public static readonly CloseCode FlowControl = new(0x03, true);
     public static readonly CloseCode StreamLimit = new(0x04, true);
     public static readonly CloseCode StreamState = new(0x05, true);

@@ -154,6 +154,12 @@ internal abstract class Worker<TSession> : IDisposable
     protected void End(TSession session, Exception fault)
     {
         session.Link.MarkDown(CloseWord.Abort(NetReason.Fault, DownCause.Fault));
+        // What failed may be what would send it.
+        try
+        {
+            session.TellFault(Clock.Now);
+        }
+        catch (Exception) { }
         Drop(session);
         OnFault(fault);
     }

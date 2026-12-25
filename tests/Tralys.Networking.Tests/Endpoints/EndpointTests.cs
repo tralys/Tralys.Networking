@@ -309,6 +309,7 @@ public class EndpointTests
     sealed class FrailNetwork : IServerNetwork
     {
         public SocketError Says { get; set; }
+        public bool FailsOnce { get; set; }
 
         public IUdpPort OpenUdp(NetServerOptions options, int worker) =>
             new Frail(this, SystemNetwork.Instance.OpenUdp(options, worker));
@@ -330,8 +331,15 @@ public class EndpointTests
                 return !IsDead && port.TryReceive(target, out length, out sender);
             }
 
-            public SocketError Send(ReadOnlySpan<byte> run, NetAddress target) =>
-                network.Says == SocketError.Success ? port.Send(run, target) : network.Says;
+            public SocketError Send(ReadOnlySpan<byte> run, NetAddress target)
+            {
+                if (network.FailsOnce)
+                {
+                    network.FailsOnce = false;
+                    throw new InvalidOperationException("boom");
+                }
+                return network.Says == SocketError.Success ? port.Send(run, target) : network.Says;
+            }
 
             public void Dispose() => port.Dispose();
         }
@@ -1162,6 +1170,24 @@ public class EndpointTests
         await Assert.That(place.Server.Stats.Faults).IsEqualTo(1);
         await Assert.That(place.Server.Stats.Connections).IsEqualTo(2);
         await Assert.That(before.Has(ReceivedKind.Down)).IsFalse();
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §11.1: a client on UDP hears at once of a fault that ended its session at the server"
+    )]
+    public async Task TellsItsFault()
+    {
+        var network = new FrailNetwork();
+        using var place = new RealPlace(options => options with { Network = network });
+        var client = place.Connect();
+        var atServer = place.LogIn(client);
+        network.FailsOnce = true;
+        atServer.Append([1]);
+        place.Until(() => client.IsDown);
+
+        await Assert.That(client.Heard[^1].Cause).IsEqualTo(DownCause.Fault);
+        await Assert.That(place.AtServer[^1].Reason).IsEqualTo(NetReason.Fault);
     }
 
     [Test]

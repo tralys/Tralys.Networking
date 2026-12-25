@@ -40,7 +40,7 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 9.7 | IPv6 flow labels do not link paths | Left to the operating system: a new socket gets a new label |
 | 10.2.1 | A closing endpoint answers at most 3 times what it gets | `ClosingTests.ClosedSessionAnswers`: each answer is smaller than three of the packets it answers |
 | 10.2.2 | A draining endpoint sends nothing, but one CONNECTION_CLOSE before it begins | `EngineTests.PeerCloses` |
-| 10.2.3, 11.1 | A fatal error of the peer's is told in CONNECTION_CLOSE | `EngineTests.Hostile`. One of our own is not: **our departure**, protocol.md §10 |
+| 10.2.3, 11.1 | A fatal error is told in CONNECTION_CLOSE | `EngineTests.Hostile` for the peer's, `EndpointTests.TellsItsFault` for our own |
 | 12.3 | Packet numbers rise and are never reused | `EngineTests.EverySeed`, `PacketTests.NothingIsUsedTwice` |
 | 12.3 | A number is processed once, judged after decryption | `PacketTests.Refuses` |
 | 12.4 | An empty packet closes with PROTOCOL_VIOLATION | `EngineTests.Hostile` |

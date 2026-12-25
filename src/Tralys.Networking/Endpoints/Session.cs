@@ -139,6 +139,12 @@ internal abstract class Session<TSelf> : IDisposable
             Send(run.AsSpan(0, said), closed.Route);
     }
 
+    public void TellFault(long now)
+    {
+        Core?.Close(CloseWord.Abort(CloseCode.InternalError, DownCause.Fault));
+        SendPackets(now);
+    }
+
     protected void OnLatePacket(Span<byte> packet, Route from)
     {
         if (closed?.OnPacket(packet, from, worker.Run) is > 0 and var length)

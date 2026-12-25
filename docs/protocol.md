@@ -14,14 +14,13 @@ One connection carries one reliable, ordered stream of messages each way. The st
 
 The carrier is chosen once, at the start, and never changes.
 
-Every MUST of these standards that applies is met, with six departures:
+Every MUST of these standards that applies is met, with five departures:
 
 1. the window kept through a loss (§8.3);
 2. how often a client asks a new path whether it works (M2);
 3. the PING that leaves though the window is full (M1);
 4. the small acks a client goes on sending on a path that no longer carries its full packets (M8);
-5. the challenges left unanswered when more than eight wait at once (H3);
-6. a fault of our own, which the other side is not told of (§10).
+5. the challenges left unanswered when more than eight wait at once (H3).
 
 Rules named S, M, T, C and H are ours, and cover what the standards leave open.
 
@@ -277,7 +276,7 @@ An application's reason travels in CONNECTION_CLOSE 0x1d as its error code. The 
 | 0xFFFF0001 | `Overflow`: C4, or the memory limits of H5 |
 | 0xFFFF0002 | `MessageTooLarge` |
 | 0xFFFF0003 | `NumbersExhausted`: packet 2^28 - 65,536 is reached |
-| 0xFFFF0004 | `Fault`: this side failed while serving the connection. Never sent, though RFC 9000 §11.1 wants it told, since what failed may be what would send it |
+| 0xFFFF0004 | `Fault`: this side failed while serving the connection. Never sent: on UDP the other side is told INTERNAL_ERROR once, if what failed can still send it, and elsewhere the link ends |
 | 0xFFFF0005 | `SilentTooLong`: M5 ended the session. On UDP see C3 |
 | 0xFFFF0006 | `LoginEnded`: the login ended before both sides agreed on a carrier (S6) |
 | 0xFFFF0007 | `Outdated`: the client's version or fingerprints are not the server's. Sent in Refuse |
