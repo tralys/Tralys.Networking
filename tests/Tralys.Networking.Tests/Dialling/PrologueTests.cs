@@ -70,6 +70,81 @@ public class PrologueTests
     }
 
     [Test]
+    [Category(Seeds.Category)]
+    [DisplayName(
+        "§3.1: messages with bytes left out, said twice or changed are read or refused, and never throw"
+    )]
+    public async Task AnyBytes()
+    {
+        ulong[] ids = [.. Enumerable.Range(1, HeldIds.Limit).Select(i => (ulong)i)];
+        byte[][] messages =
+        [
+            ScriptedPeer.Hex(Hello),
+            ScriptedPeer.Hex(Refuse),
+            Prologue.Write(1, 65_536, 5_000, ids, new SimRandom(1).Fill, out _),
+            Prologue.WriteChoice(isUdp: true),
+        ];
+        var failures = new List<string>();
+        var understood = 0;
+        foreach (var seed in Seeds.Scaled(20_000))
+        {
+            var rng = new SimRandom(seed);
+            var bytes = Garbled.Make(
+                [.. messages[rng.Below(messages.Length)], .. messages[rng.Below(messages.Length)]],
+                rng
+            );
+            try
+            {
+                understood += CountUnderstood(bytes, rng);
+            }
+            catch (Exception thrown)
+            {
+                failures.Add($"seed {seed}, {Convert.ToHexStringLower(bytes)}: {thrown}");
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(understood).IsGreaterThan(5_000);
+    }
+
+    static int CountUnderstood(ReadOnlySpan<byte> bytes, SimRandom rng)
+    {
+        using var reader = new PrologueReader();
+        var understood = 0;
+        while (!bytes.IsEmpty)
+        {
+            var piece = bytes[..rng.Between(1, bytes.Length)];
+            bytes = bytes[piece.Length..];
+            while (!piece.IsEmpty)
+            {
+                var reading = reader.Read(ref piece);
+                if (reading == Reading.Broken)
+                    return understood;
+                if (reading == Reading.Message)
+                    understood += IsUnderstood(reader.Kind, reader.Body) ? 1 : 0;
+            }
+        }
+        return understood;
+    }
+
+    static bool IsUnderstood(PrologueKind kind, Span<byte> body)
+    {
+        switch (kind)
+        {
+            case PrologueKind.Hello:
+                return Prologue.ReadHello(body) is not null;
+            case PrologueKind.Refuse:
+                return Prologue.ReadRefusal(body) is not null;
+            case PrologueKind.Choice:
+                return Prologue.TryReadChoice(body, out _);
+            default:
+                var welcome = Prologue.ReadWelcome(body);
+                welcome?.Udp?.Dispose();
+                return welcome is not null;
+        }
+    }
+
+    [Test]
     [DisplayName(
         "§3.1, S8: a Welcome carries fresh secrets, one for each direction, that open each other's packets"
     )]

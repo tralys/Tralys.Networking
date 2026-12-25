@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using Tralys.Networking.Dialling;
 using Tralys.Networking.Links;
+using Tralys.Networking.Testing;
 using Tralys.Networking.Tests.Endpoints;
 using Tralys.Networking.Tests.Links;
 using Tralys.Networking.WebSockets;
@@ -16,17 +17,16 @@ public class WebSocketTests
     const string Key = "dGhlIHNhbXBsZSBub25jZQ==";
 
     static WebSocketListener Open(RealPlace place, WebSocketListenerOptions? options = null) =>
-        new(
-            place.Server,
-            options
-                ?? new WebSocketListenerOptions
-                {
-                    Listen = new IPEndPoint(IPAddress.Loopback, BothFamilies.FreePort()),
-                    Path = "/game",
-                    AllowedOrigins = ["https://play.test"],
-                    TrustsForwardedFor = true,
-                }
-        );
+        new(place.Server, options ?? BehindAProxy(BothFamilies.FreePort()));
+
+    static WebSocketListenerOptions BehindAProxy(int port) =>
+        new()
+        {
+            Listen = new IPEndPoint(IPAddress.Loopback, port),
+            Path = "/game",
+            AllowedOrigins = ["https://play.test"],
+            TrustsForwardedFor = true,
+        };
 
     [Test]
     [DisplayName(
@@ -280,6 +280,51 @@ public class WebSocketTests
         await Assert.That(key).IsEqualTo("400");
         await Assert.That(nothing).IsEqualTo("400");
         await Assert.That(Encoding.ASCII.GetString(answer, 0, length)).StartsWith("HTTP/1.1 101");
+    }
+
+    [Test]
+    [Category(Seeds.Category)]
+    [DisplayName(
+        "A request with bytes left out, said twice or changed is answered, or ends before it is one, and nothing else"
+    )]
+    public async Task AnyRequest()
+    {
+        var request = Encoding.ASCII.GetBytes(
+            Request(extra: "Origin: https://play.test\r\nX-Forwarded-For: 9.9.9.9, 1.2.3.4:55\r\n")
+        );
+        var options = BehindAProxy(port: 0);
+        var failures = new List<string>();
+        var (welcome, refused) = (0, 0);
+        foreach (var seed in Seeds.Scaled(10_000))
+        {
+            var bytes = Garbled.Make(request, new SimRandom(seed));
+            using var stream = new MemoryStream();
+            stream.Write(bytes);
+            stream.Position = 0;
+            try
+            {
+                await WebSocketHandshake.Answer(
+                    stream,
+                    options,
+                    default,
+                    _ => true,
+                    _ => { },
+                    CancellationToken.None
+                );
+                var answer = Encoding.ASCII.GetString(stream.ToArray().AsSpan(bytes.Length));
+                welcome += answer.StartsWith("HTTP/1.1 101", StringComparison.Ordinal) ? 1 : 0;
+                refused += answer.StartsWith("HTTP/1.1 4", StringComparison.Ordinal) ? 1 : 0;
+            }
+            catch (IOException) { }
+            catch (Exception thrown)
+            {
+                failures.Add($"seed {seed}, {Encoding.ASCII.GetString(bytes)}: {thrown}");
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(welcome).IsGreaterThan(500);
+        await Assert.That(refused).IsGreaterThan(2_000);
     }
 
     [Test]

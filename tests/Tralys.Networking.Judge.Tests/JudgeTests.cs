@@ -18,13 +18,15 @@ public class JudgeTests
     static readonly byte[][] letters = [.. Enumerable.Range(0, 100).Select(i => new[] { (byte)i })];
     static readonly byte[] stream = [.. letters.SelectMany(letter => new byte[] { 1, letter[0] })];
 
-    static readonly Lazy<(double MeanDelay, ConcurrentQueue<string> Failures)> yardstick = new(() =>
+    readonly record struct Means(double Delay, double Packets);
+
+    static readonly Lazy<(Means Means, ConcurrentQueue<string> Failures)> yardstick = new(() =>
     {
         var failures = new ConcurrentQueue<string>();
-        return (MeanDelay(new Pairing(false, false), moves: false, failures), failures);
+        return (Run(new Pairing(false, false), moves: false, failures), failures);
     });
 
-    static double MeanDelay(Pairing pairing, bool moves, ConcurrentQueue<string> failures)
+    static Means Run(Pairing pairing, bool moves, ConcurrentQueue<string> failures)
     {
         var seeds = Seeds.Scaled(500);
         var outcomes = new Outcome[seeds.Length];
@@ -44,12 +46,15 @@ public class JudgeTests
                 }
             }
         );
-        return outcomes.Average(outcome => outcome.MeanDelay);
+        return new Means(
+            outcomes.Average(outcome => outcome.MeanDelay),
+            outcomes.Average(outcome => outcome.Packets)
+        );
     }
 
     [Test]
     [DisplayName(
-        "Everything arrives once and in order, as soon as between two ngtcp2 ends: client ours $isClientOurs, server ours $isServerOurs"
+        "Everything arrives once and in order, as soon as between two ngtcp2 ends and in no more packets: client ours $isClientOurs, server ours $isServerOurs"
     )]
     [Arguments(true, true)]
     [Arguments(true, false)]
@@ -57,11 +62,13 @@ public class JudgeTests
     public async Task Talks(bool isClientOurs, bool isServerOurs)
     {
         var failures = new ConcurrentQueue<string>();
-        var ours = MeanDelay(new Pairing(isClientOurs, isServerOurs), moves: false, failures);
+        var ours = Run(new Pairing(isClientOurs, isServerOurs), moves: false, failures);
+        var theirs = yardstick.Value.Means;
 
         await Assert.That(failures).IsEmpty();
         await Assert.That(yardstick.Value.Failures).IsEmpty();
-        await Assert.That(ours).IsLessThan(yardstick.Value.MeanDelay * 1.1);
+        await Assert.That(ours.Delay).IsLessThan(theirs.Delay * 1.1);
+        await Assert.That(ours.Packets).IsLessThan(theirs.Packets);
     }
 
     [Test]
@@ -74,7 +81,7 @@ public class JudgeTests
     public async Task Moves(bool isClientOurs, bool isServerOurs)
     {
         var failures = new ConcurrentQueue<string>();
-        MeanDelay(new Pairing(isClientOurs, isServerOurs), moves: true, failures);
+        Run(new Pairing(isClientOurs, isServerOurs), moves: true, failures);
 
         await Assert.That(failures).IsEmpty();
     }

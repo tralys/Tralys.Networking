@@ -49,7 +49,9 @@ sealed record EndSetup(bool IsServer)
     public ulong Seed { get; init; } = 1;
     public long FirstNumber { get; init; }
     public int Slots { get; init; } = 64;
-    public Route First { get; init; } = new(default, 0);
+
+    // Null for a server that nobody has reached yet.
+    public Route? First { get; init; } = new Route(default, 0);
     public IClientSockets Sockets { get; init; } = new CountedSockets(opens: false);
     public ulong[] FirstIds { get; init; } = End.FirstIds;
     public bool Dials { get; init; }
@@ -58,6 +60,8 @@ sealed record EndSetup(bool IsServer)
 
 sealed class CountedSockets(bool opens = true) : IClientSockets
 {
+    public List<int> Open { get; } = [0];
+
     public int Opened { get; private set; }
 
     // Those that did not have to be closed at once for want of an id.
@@ -70,10 +74,15 @@ sealed class CountedSockets(bool opens = true) : IClientSockets
             return false;
         socket = ++Opened;
         Kept++;
+        Open.Add(socket);
         return true;
     }
 
-    public void Close(int socket) => Kept -= socket == Opened ? 1 : 0;
+    public void Close(int socket)
+    {
+        Kept -= socket == Opened ? 1 : 0;
+        Open.Remove(socket);
+    }
 }
 
 sealed class CountingIds : IIdRegistry
@@ -110,7 +119,7 @@ sealed class End
                 setup.Sockets,
                 new HeldIds(setup.FirstIds),
                 silence,
-                setup.First.Socket,
+                setup.First?.Socket ?? 0,
                 false,
                 entropy,
                 setup.Dials ? 0 : null

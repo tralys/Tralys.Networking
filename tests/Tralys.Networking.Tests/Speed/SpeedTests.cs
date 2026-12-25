@@ -233,7 +233,7 @@ public class SpeedTests
 
     [Test]
     [DisplayName(
-        "RFC 9002 §7: beside one TCP flow at $rate KB/s and $roundTrip ms, 0-$jitter ms of jitter, it takes at most 1.5 times its share"
+        "RFC 9002 §7: beside one TCP flow at $rate KB/s and $roundTrip ms, 0-$jitter ms of jitter, it takes at least 0.8 times its share and at most 1.5 times"
     )]
     [Arguments(250, 40, 0.5, 0)]
     [Arguments(250, 100, 1, 0)]
@@ -271,6 +271,6 @@ public class SpeedTests
 
         await Assert
             .That(shares.Sum(share => share.Ours) / (double)shares.Sum(share => share.Tcp))
-            .IsLessThanOrEqualTo(1.5);
+            .IsBetween(0.8, 1.5);
     }
 }

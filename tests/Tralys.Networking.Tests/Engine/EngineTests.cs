@@ -1,8 +1,6 @@
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
-using Tralys.Networking.Paths;
 using Tralys.Networking.Speed;
-using Tralys.Networking.Testing;
 using TUnit.Assertions.Enums;
 
 namespace Tralys.Networking.Tests.Engine;
@@ -194,6 +192,21 @@ public class EngineTests
             .That(onTime.Concat(second).Concat(gap).Any(packet => packet.IsEliciting))
             .IsFalse();
         await Assert.That(forAnAck).IsEmpty();
+    }
+
+    [Test]
+    [DisplayName("§7: an ack that is not due yet goes along with data")]
+    public async Task RidesWithData()
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        peer.Send(Ping, 0);
+        end.Append(new byte[10]);
+        var sent = peer.Read(0);
+        var later = peer.Read(25 * Ms);
+
+        await Assert.That(sent.Single().Stream).IsNotNull();
+        await Assert.That(sent[0].Ack).IsNotNull();
+        await Assert.That(later).IsEmpty();
     }
 
     [Test]
@@ -896,6 +909,22 @@ public class EngineTests
     }
 
     [Test]
+    [DisplayName("RFC 9002 §7: a full window does not hold back an ack")]
+    public async Task PastAFullWindow()
+    {
+        var (end, peer) = ScriptedPeer.With(
+            new EndSetup(IsServer: true) { Speed = new FixedWindow(2 * ShortPacket.Datagram) }
+        );
+        end.Append(new byte[10_000]);
+        var filled = peer.Read(0).Count;
+        peer.Send(Ping, Ms);
+        peer.Send(Ping, Ms);
+
+        await Assert.That(filled).IsEqualTo(2);
+        await Assert.That(peer.Read(Ms).Single().Ack).IsNotNull();
+    }
+
+    [Test]
     [DisplayName("Behind: the loop hears when the peer stops acknowledging and when it catches up")]
     public async Task Lag()
     {
@@ -940,120 +969,33 @@ public class EngineTests
     [Test]
     [Category(Seeds.Category)]
     [DisplayName(
-        "Damaged packets, random frames under valid keys, late packets and acks of any kind never throw or spin"
+        "Damaged packets, random frames under valid keys, late packets and acks of any kind never throw or spin, at a server or a client, logged in or not"
     )]
     public async Task Fuzz()
     {
-        string[] written =
-        [
-            "00",
-            "01",
-            "02 00 00 00 00",
-            "03 01 00 00 01 00 00 00",
-            "0e 00 00 05 0412345678",
-            "0e 00 40 80 02 0101",
-            "0a 00 01 00",
-            "10 80100000",
-            "11 00 80100000",
-            "14 05",
-            "15 00 05",
-            "19 03",
-            "1a 0102030405060708",
-            "1b 0102030405060708",
-            "1c 0a 00 00",
-            "1d 05 00",
-        ];
-        byte[][] valid = [.. written.Select(ScriptedPeer.Hex)];
         var seeds = Seeds.Scaled(10_000);
         var failures = new List<string>();
-        var (survived, forged) = (0, 0L);
+        var (survived, moved, forged) = (0, 0, 0L);
         foreach (var seed in seeds)
         {
+            var one = new FuzzedEnd(seed);
             try
             {
-                Run(seed);
+                one.Run();
             }
             catch (Exception thrown)
             {
-                failures.Add($"seed {seed}: {thrown.Message}");
+                failures.Add($"seed {seed}: {thrown}");
             }
+            survived += one.End.Core.IsOver ? 0 : 1;
+            moved += one.HasMoved ? 1 : 0;
+            forged += one.End.Core.Forgeries;
         }
 
         await Assert.That(failures).IsEmpty();
         await Assert.That(survived).IsBetween(seeds.Length / 20, seeds.Length * 19 / 20);
+        await Assert.That(moved).IsGreaterThan(seeds.Length / 20);
         await Assert.That(forged).IsGreaterThan(seeds.Length);
-
-        void Run(ulong seed)
-        {
-            var rng = new SimRandom(seed);
-            var (end, peer) = ScriptedPeer.With(
-                new EndSetup(IsServer: true)
-                {
-                    Limits = new NetLimits(2_400, 1_000, 100_000),
-                    Slots = 2,
-                }
-            );
-            var held = new List<byte[]>();
-            var seen = new List<long> { 0 };
-            var now = 0L;
-            for (var step = 0; step < 40; step++)
-            {
-                now += rng.Below(40) * Ms;
-                if (rng.Chance(10))
-                    peer.From = new Route(new NetAddress((UInt128)rng.Below(3), 0), 0);
-                switch (rng.Below(6))
-                {
-                    case 0:
-                        end.Append(new byte[rng.Below(900)]);
-                        break;
-                    case 1:
-                        var newest = seen[rng.Below(seen.Count)];
-                        peer.Ack(now, (newest, newest));
-                        break;
-                    case 2:
-                        var odd = Frames(rng);
-                        if (rng.Chance(3))
-                            odd[rng.Below(odd.Length)] = (byte)rng.Next();
-                        held.Add(peer.Seal(odd));
-                        break;
-                    case 3 when held.Count > 0:
-                        peer.Deliver(held[rng.Below(held.Count)].ToArray(), now);
-                        break;
-                    case 4:
-                        peer.Send(Frames(rng), now);
-                        break;
-                    default:
-                        var damaged = peer.Seal(Frames(rng));
-                        damaged[rng.Below(damaged.Length)] ^= (byte)(1 << rng.Below(8));
-                        peer.Deliver(damaged, now);
-                        break;
-                }
-                if (rng.Chance(50))
-                    continue;
-                for (var rounds = 0; ; rounds++)
-                {
-                    seen.AddRange(peer.Read(now).Select(packet => packet.Number));
-                    if (end.Core.Deadline(now) > now)
-                        break;
-                    if (rounds == 5)
-                        throw new InvalidOperationException($"spins at step {step}");
-                    end.Core.OnDeadline(now);
-                }
-            }
-            survived += !end.Core.IsOver ? 1 : 0;
-            forged += end.Core.Forgeries;
-        }
-
-        byte[] Frames(SimRandom rng) =>
-            [
-                .. Enumerable
-                    .Range(0, rng.Between(1, 4))
-                    .SelectMany(_ =>
-                        rng.Chance(40)
-                            ? ScriptedPeer.Hex($"0e 00 {0x4000 + rng.Below(2_300):x4} 01 00")
-                            : valid[rng.Below(rng.Chance(2) ? valid.Length : valid.Length - 2)]
-                    ),
-            ];
     }
 
     [Test]

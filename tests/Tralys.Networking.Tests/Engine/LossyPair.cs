@@ -1,5 +1,6 @@
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
+using Tralys.Networking.Speed;
 using Tralys.Networking.Testing;
 
 namespace Tralys.Networking.Tests.Engine;
@@ -16,7 +17,7 @@ sealed class LossyPair
     readonly End[] ends = new End[2];
     readonly Queue<byte[]>[] expected = [new(), new()];
     readonly PriorityQueue<(int To, byte[] Packet), (long At, long Order)> onTheWay = new();
-    readonly long[] windows = new long[2];
+    readonly SpeedControl[] speeds = new SpeedControl[2];
     readonly long[] pingedAt = [-Micros.Never, -Micros.Never];
     readonly long delay;
     readonly long jitter;
@@ -48,13 +49,19 @@ sealed class LossyPair
         var limits = Limits();
         for (var i = 0; i < 2; i++)
         {
-            windows[i] = rng.Between(2, 60) * ShortPacket.Datagram;
+            speeds[i] =
+                seed % 4 == 0
+                    ? new Cubic()
+                    : new FixedWindow(
+                        rng.Between(2, 60) * ShortPacket.Datagram,
+                        rng.Between(100_000, 5_000_000)
+                    );
             ends[i] = new End(
                 new EndSetup(IsServer: i == 1)
                 {
                     Limits = limits,
                     PeerWindow = limits.Window,
-                    Speed = new FixedWindow(windows[i], rng.Between(100_000, 5_000_000)),
+                    Speed = speeds[i],
                     Seed = (seed * 2) + (ulong)i,
                     FirstNumber = rng.Chance(50) ? 0 : (1L << rng.Between(6, 26)) - rng.Below(60),
                     Slots = rng.Between(1, 8),
@@ -156,7 +163,7 @@ sealed class LossyPair
         {
             var before = recovery.InFlight;
             var isAllowed =
-                before + ShortPacket.Datagram <= windows[from] || recovery.ProbesDue > 0;
+                before + ShortPacket.Datagram <= speeds[from].Window || recovery.ProbesDue > 0;
             if (ends[from].Write(Now) is not { } packet)
                 return;
             // What a silence took fills the window, so its pings pass it, full ones too.
