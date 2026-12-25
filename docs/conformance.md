@@ -35,7 +35,7 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 9.3.2 | A failed move goes back to the last proven address | `RoamingTests.CopiesFirst`: an address that does not answer never takes the session |
 | 9.3.3 | The old path is challenged too | `ServerMoveTests.Asks` |
 | 9.4 | The old path teaches the new one nothing, and speed and round trip start over | `ClientMoveTests.Moves`, `ServerMoveTests.AnswerFromElsewhere`, `CubicTests.StartsOver` |
-| 9.4 | The validation timer is no more aggressive than a PTO | `ServerMoveTests.Asks`: the server's is 1 s at first. The client asks every 250 ms: **our departure**, M2 |
+| 9.4 | The validation timer is no more aggressive than a PTO | `ServerMoveTests.Asks`: the server's is 1 s at first. `ServerMoveTests.AsksNewPort`: one PTO where only the port is new. The client asks every 250 ms: **our departure**, M2 |
 | 9.5 | An id is used on one path only | `RoamingTests.Ids`; `EndpointTests.OwnAddressOnly` for the socket |
 | 9.7 | IPv6 flow labels do not link paths | Left to the operating system: a new socket gets a new label |
 | 10.2.1 | A closing endpoint answers at most 3 times what it gets | `ClosingTests.ClosedSessionAnswers`: each answer is smaller than three of the packets it answers |
@@ -132,12 +132,12 @@ Left out:
 | 6.2.1 | The PTO doubles and is not set beside a loss timer | `EngineTests.ProbeTimeouts`, `EngineTests.LossTimerAlone` |
 | 6.2.1 | An acknowledgement restarts the PTO | `EngineTests.IdlePings`, `LimitTests.AckEndsBackoff` |
 | 6.2.2.1 | No PTO while the 3 times limit blocks sending | `DialTests.UnprovenChoice`: until its first address has answered a server sends nothing but probes |
-| 6.2.4, 7.5, 7.6.2 | A PTO sends ack-needing packets, unblocked and counted | `EngineTests.ProbeTimeouts`, `LimitTests.ProbesAsk` |
+| 6.2.4, 7.5, 7.6.2 | A PTO sends ack-needing packets, unblocked and counted | `EngineTests.ProbeTimeouts`, `EngineTests.ProbesGoOn`, `LimitTests.ProbesAsk` |
 | 7 | The controller meets RFC 8085 §3.1 | `SpeedTests.Shares`: at most 1.5 times the share of one competing CUBIC flow. `SpeedTests.Policed`: at most 2.5 times what CUBIC loses on a link that drops the excess. Both simulated. A drop in bandwidth is simulated in `bench/` only |
 | 7 | The window holds, except for probes | `EngineTests.EverySeed`. A PING passes it too, a full one only once silent: **our departure**, M1 and M8, held by `ServerMoveTests.PingsOnceSilent` |
 | 7.3.1 | Loss ends slow start | `CubicTests.SlowStart` |
 | 7.4 | A loss after the first acknowledged packet counts | `EngineTests.PersistentCongestion` |
-| 7.6.2 | Persistent congestion brings the minimum window | `CubicTests.Persistent`, `CubicTests.Kept` |
+| 7.6.2 | Persistent congestion brings the minimum window | `CubicTests.Persistent`, `CubicTests.Kept`. A packet from before it that is found lost later does not cut again, unlike in the pseudocode of B.8: `EngineTests.LostBeforeCollapse` |
 | 7.7 | Bursts are paced or limited | `EngineTests.Bursts` |
 
 Left out:

@@ -29,6 +29,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
     long grewAt;
     long filledAt = -Micros.Never;
     long cutAt = -1;
+    long collapsedAt = -1;
 
     // What RFC 9438 §4.9.2 has a false cut give back.
     readonly record struct Before(
@@ -67,7 +68,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         window = FirstWindow;
         threshold = double.PositiveInfinity;
         peak = untilPeak = renoWindow = beforeCut = 0;
-        growingSince = cutAt = -1;
+        growingSince = cutAt = collapsedAt = -1;
         stillLost = 0;
         filledAt = -Micros.Never;
         kept?.Reset(now);
@@ -116,6 +117,9 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
     public override void OnLost(ReadOnlySpan<SettledPacket> packets, bool isPersistent, long now)
     {
         kept?.OnLost(packets, now);
+        // Found late, it neither cuts again nor lets an undo bring back the window from before.
+        if (packets[^1].SentAt <= collapsedAt)
+            return;
         if (packets[^1].SentAt > cutAt)
         {
             undone = new Before(
@@ -145,6 +149,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         window = LeastWindow;
         peak = beforeCut = 0;
         cutAt = growingSince = -1;
+        collapsedAt = now;
     }
 
     // Once every packet the last cut was for has turned up, the cut was for nothing.

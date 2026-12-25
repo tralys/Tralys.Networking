@@ -4,7 +4,7 @@ namespace Tralys.Networking.Speed;
 internal sealed class RoundTrip
 {
     public const long MaxAckDelay = 25 * Micros.Millisecond;
-    const long Initial = 333 * Micros.Millisecond;
+    public const long Initial = 333 * Micros.Millisecond;
     const int PausesUntilAnyCounts = 2;
 
     long trustedFrom;

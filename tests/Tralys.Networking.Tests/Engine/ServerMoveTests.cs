@@ -120,6 +120,23 @@ public class ServerMoveTests
         await Assert.That(speed.Window).IsEqualTo(20 * ShortPacket.Datagram);
     }
 
+    [Test]
+    [DisplayName(
+        "M3: after a move to another host the first round trip is what the answer took, $took ms, and at most the usual 333 ms"
+    )]
+    [Arguments(60, 60)]
+    [Arguments(2_000, 333)]
+    public async Task MeasuredByTheAnswer(int took, int expected)
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        peer.From = At(1);
+        peer.Send([FrameType.Ping, .. new byte[1_100]], 0);
+        peer.Send($"1b {ChallengeTo(peer, At(1), 0):x16}", took * Ms);
+
+        await Assert.That(end.Core.Active).IsEqualTo(At(1));
+        await Assert.That(end.Core.Recovery.RoundTrip.Smoothed).IsEqualTo(expected * Ms);
+    }
+
     static ServerPaths ProvenAt(Route first)
     {
         var entropy = new EntropySource(new SimRandom(1).Fill);
@@ -299,6 +316,35 @@ public class ServerMoveTests
         await Assert.That(toOld.Challenge).IsNotNull();
         await Assert.That(portOnly?.KeepsEstimates).IsTrue();
         await Assert.That(askedAgain).IsEqualTo(2);
+    }
+
+    [Test]
+    [DisplayName(
+        "M3: where only the port is new a challenge is sent again after 1, 2, 4 and 8 timeouts, and the address left is asked no sooner than any other"
+    )]
+    public async Task AsksNewPort()
+    {
+        var paths = ProvenAt(At(1));
+        var next = At(1, port: 2);
+        paths.OnPacket(next, 5_000);
+        paths.OnNewest(next, 0, 100 * Ms, 0);
+        var asked = Asked(0);
+        Prove(paths, next, 10 * Micros.Second);
+        var askedOld = Asked(10 * Micros.Second);
+
+        await Assert
+            .That(asked)
+            .IsEquivalentTo([0L, 100L, 300L, 700L, 1_500L], CollectionOrdering.Matching);
+        await Assert.That(askedOld).IsEquivalentTo([0L, 1_000L], CollectionOrdering.Matching);
+
+        List<long> Asked(long from)
+        {
+            var times = new List<long>();
+            for (var now = from; now < from + (5 * Micros.Second); now += 100 * Ms)
+                while (paths.TryTake(100 * Ms, now, out _))
+                    times.Add((now - from) / Ms);
+            return times;
+        }
     }
 
     [Test]

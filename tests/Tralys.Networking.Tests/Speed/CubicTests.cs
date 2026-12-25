@@ -309,6 +309,23 @@ public class CubicTests
     }
 
     [Test]
+    [DisplayName(
+        "§8.2: a packet from before persistent congestion that turns up after all does not give the old window back"
+    )]
+    public async Task FoundAfterCollapse()
+    {
+        FillOnce();
+        var (early, late) = (Packet(), Packet());
+        Pass(Ms);
+        cubic.OnLost([early], isPersistent: true, now);
+        Pass(Ms);
+        cubic.OnLost([late], isPersistent: false, now);
+        cubic.OnFound(late.Number);
+
+        await Assert.That(cubic.Window).IsEqualTo(2 * Datagram);
+    }
+
+    [Test]
     [DisplayName("§8.3: the kept window holds 40 KB at 100 ms, except in persistent congestion")]
     public async Task Kept()
     {

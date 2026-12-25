@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Tralys.Networking.Packets;
+using Tralys.Networking.Speed;
 
 namespace Tralys.Networking.Paths;
 
@@ -11,6 +12,8 @@ internal sealed class ServerPaths : PathRules
     const int Amplification = 3;
     const int SmallestProbe = 64;
     const long FirstRetry = Micros.Second;
+    const long LongestRetry = 8 * Micros.Second;
+    const int MostDoublings = 8;
     const int TimeoutsUntilGivenUp = 3;
     const int MovesPerSecond = 3;
 
@@ -38,6 +41,7 @@ internal sealed class ServerPaths : PathRules
         public long ChallengeAt = Micros.Never;
         public long GivesUpAt = Micros.Never;
         public int Tries;
+        public long RoundTrip;
         public long HeardLast;
     }
 
@@ -116,12 +120,13 @@ internal sealed class ServerPaths : PathRules
             return null;
         }
         path.IsProven = true;
+        path.RoundTrip = Math.Max(1, now - sentAt);
         path.ChallengeAt = path.GivesUpAt = Micros.Never;
         if (!isProven)
         {
             isProven = true;
             active = route;
-            return new PathMove(false, Math.Max(1, now - sentAt), IsFirst: true);
+            return new PathMove(false, path.RoundTrip, IsFirst: true);
         }
         // The answer may arrive after the newest packet, and the next one may be seconds away.
         return route == newest && route != active ? TryMove(route, timeout, now) : null;
@@ -198,9 +203,16 @@ internal sealed class ServerPaths : PathRules
             if (path.GivesUpAt == Micros.Never)
                 Ask(path, timeout, now);
             challenge = Challenges.Add(path.Route, size == ShortPacket.Datagram, now);
-            path.ChallengeAt = now + (FirstRetry << Math.Min(path.Tries++, TimeoutsUntilGivenUp));
+            path.ChallengeAt = now + RetryAfter(path, timeout);
         }
         return new ProbingPacket(path.Route, response, challenge, size);
+    }
+
+    long RetryAfter(Path path, long timeout)
+    {
+        var isNewPort = !path.IsProven && path.Route.Remote.IsSameHost(active.Remote);
+        var first = isNewPort ? Math.Min(timeout, FirstRetry) : FirstRetry;
+        return Math.Min(first << Math.Min(path.Tries++, MostDoublings), LongestRetry);
     }
 
     static bool CanSend(Path path, int bytes) => !path.IsLimited || path.Credit >= bytes;
@@ -238,7 +250,11 @@ internal sealed class ServerPaths : PathRules
         var left = active;
         active = to;
         Ask(FindOrAdd(left), timeout, now);
-        return new PathMove(KeepsEstimates: left.Remote.IsSameHost(to.Remote), FirstRoundTrip: 0);
+        // An answer that was held up says little of the path, and would put off the first timeout there.
+        return new PathMove(
+            KeepsEstimates: left.Remote.IsSameHost(to.Remote),
+            FirstRoundTrip: Math.Min(FindOrAdd(to).RoundTrip, RoundTrip.Initial)
+        );
     }
 
     Path? Find(Route route)

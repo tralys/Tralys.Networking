@@ -190,9 +190,7 @@ public class RoamingTests
             limit: 8 * Second
         );
 
-        await Assert
-            .That(times[Seeds * 95 / 100] / Ms)
-            .IsLessThanOrEqualTo(loss == 0 ? 1_300 : 2_500);
+        await Assert.That(times[Seeds * 95 / 100] / Ms).IsLessThanOrEqualTo(1_000);
         await Assert.That(worlds.TrueForAll(world => world.Opened == 1 || loss > 0)).IsTrue();
     }
 

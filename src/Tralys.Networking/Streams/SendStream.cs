@@ -32,8 +32,8 @@ internal sealed class SendStream(WorkerLink<Hardware> link, long limit)
         return next.Length > 0;
     }
 
-    public bool TryPeekUnconfirmed(out Interval next) =>
-        confirmed.TryFirstGap(Confirmed, Sent, out next);
+    public bool TryPeekUnconfirmed(long from, out Interval next) =>
+        confirmed.TryFirstGap(Math.Max(from, Confirmed), Sent, out next);
 
     public void CopyTo(Interval part, Span<byte> target) => link.CopyTo(part.Start, target);
 

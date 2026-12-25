@@ -7,6 +7,8 @@ internal sealed partial class QuicCore
 {
     const int MostUnanswered = 8_192;
 
+    long probedTo;
+
     // Fills `target` with packets for one route that can leave in one call: all full but the last.
     public int WriteRun(Span<byte> target, long now, out Route route)
     {
@@ -56,6 +58,8 @@ internal sealed partial class QuicCore
         )
             speed.OnHeldBack(now);
         var isProbe = recovery.ProbesDue > 0;
+        if (!isProbe)
+            probedTo = 0;
         var isPing = MayPing && silence.PingAt <= now;
         var sendsAck = acks.IsDue(now);
         var sendsData = HasRoom && speed.OpensAt <= now && Sending.TryPeek(out _);
@@ -176,11 +180,15 @@ internal sealed partial class QuicCore
             content.IdSequence = sequence;
     }
 
-    // A probe carries the lowest unconfirmed bytes even when no loss has shown: they are what holds the peer up.
+    // The first probe carries the lowest unconfirmed bytes even when no loss has shown: they are what holds the peer up. The next goes on from there.
     void PutStream(ref FrameWriter writer, ref PacketContent content, bool isProbe, bool sendsData)
     {
-        if (isProbe && Sending.TryPeekUnconfirmed(out var lowest))
-            PutPiece(ref writer, ref content, lowest);
+        while (
+            isProbe
+            && Sending.TryPeekUnconfirmed(probedTo, out var unprobed)
+            && PutPiece(ref writer, ref content, unprobed)
+        )
+            probedTo = content.Pieces[^1].End;
         while (Sending.TryPeek(out var next))
         {
             var isNew = next.Start == Sending.Sent;
@@ -189,6 +197,8 @@ internal sealed partial class QuicCore
             if (!PutPiece(ref writer, ref content, next))
                 return;
         }
+        if (isProbe && content.Pieces.Length == 0 && Sending.TryPeekUnconfirmed(0, out var again))
+            PutPiece(ref writer, ref content, again);
     }
 
     bool PutPiece(ref FrameWriter writer, ref PacketContent content, Interval piece)

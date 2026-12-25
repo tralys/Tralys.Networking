@@ -239,11 +239,38 @@ public class EngineTests
         await Assert
             .That(probes.Select(probe => probe.At / timeout))
             .IsEquivalentTo([1L, 1L, 3L, 3L, 7L, 7L, 15L, 15L], CollectionOrdering.Matching);
-        await Assert.That(probes.All(probe => probe.Packet.Stream?.Values[0] == 0)).IsTrue();
         await Assert
             .That(end.Core.Recovery.InFlight)
             .IsEqualTo(unanswered.Sum(packet => packet.Size));
         await Assert.That(end.Core.Recovery.Lost).IsEqualTo(0);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9002 §6.2.4: each timeout probes the lowest bytes first and then goes on, or repeats them where nothing is left: $bytes B behind a window of $packets"
+    )]
+    [Arguments(10_000, 2, false)]
+    [Arguments(10_000, 1, false)]
+    [Arguments(10, 2, true)]
+    public async Task ProbesGoOn(int bytes, int packets, bool repeats)
+    {
+        var (end, peer) = ScriptedPeer.With(
+            new EndSetup(IsServer: false)
+            {
+                Speed = new FixedWindow(packets * ShortPacket.Datagram),
+            }
+        );
+        end.Append(new byte[bytes]);
+        peer.Read(0);
+        var probes = peer.Run(4 * Micros.Second)
+            .Select(one => one.Packet.Stream)
+            .OfType<SeenFrame>()
+            .ToList();
+        var second = repeats ? 0 : probes[0].Data.Length;
+
+        await Assert
+            .That(probes.Select(probe => probe.Values[0]))
+            .IsEquivalentTo([0L, second, 0L, second], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -647,6 +674,51 @@ public class EngineTests
             peer.Send(Ping, now);
             peer.Send(Ping, now);
             return peer.Read(now).Single().Number;
+        }
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.2: a packet from before persistent congestion that is found lost only afterwards does not cut the window again"
+    )]
+    public async Task LostBeforeCollapse()
+    {
+        const long roundTrip = 100 * Ms;
+        var speed = new Cubic();
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true) { Speed = speed });
+        var now = 0L;
+        var first = SendOne();
+        now += roundTrip;
+        peer.Ack(now, (first, first));
+        for (var i = 0; i < 3; i++)
+        {
+            now += Micros.Second;
+            SendOne();
+        }
+        var arrived = SendOne();
+        now += roundTrip;
+        peer.Ack(now, (arrived, arrived));
+        var (least, lostAtOnce) = (speed.Window, end.Core.Recovery.Lost);
+        now += roundTrip / 5;
+        end.Core.OnDeadline(now);
+        var lostLater = end.Core.Recovery.Lost - lostAtOnce;
+        end.Append(new byte[60_000]);
+        for (var round = 0; round < 3; round++)
+        {
+            var sent = peer.Read(now).Where(packet => packet.IsEliciting).ToList();
+            now += roundTrip;
+            foreach (var packet in sent)
+                peer.Ack(now, (packet.Number, packet.Number));
+        }
+
+        await Assert.That(least).IsEqualTo(2 * ShortPacket.Datagram);
+        await Assert.That(lostLater).IsEqualTo(1);
+        await Assert.That(speed.Window).IsGreaterThanOrEqualTo(10 * ShortPacket.Datagram);
+
+        long SendOne()
+        {
+            end.Append(new byte[1]);
+            return peer.Read(now).Single(packet => packet.IsEliciting).Number;
         }
     }
 

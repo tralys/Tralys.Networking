@@ -173,8 +173,8 @@ Nothing negotiates these on UDP, so both ends fix them:
   - A device may report only that some address or route has come or gone, which IPv6 addresses do all day on an IPv4 session. That is a network change only if the session is silent, or the device would send to the server from another address than the socket in use is bound to.
   - A login under way and a session on TLS have no other path, and take no notice of reports.
 - **M3. The server moves only to an address that has answered.**
-  - A non-probing packet with the highest number so far, from an address that has not, makes the server challenge that address: at once, after 1 s, then doubling, for 3 PTOs or 3 s if that is longer. It keeps replying to the one in use.
-  - Once the new address answers a challenge of 1,200 bytes, however late, the server moves there and challenges the address it left. A client that never moved answers from there with a newer packet, and is followed back. What was in flight is queued again at once. Speed control and round trip start over, unless only the port changed.
+  - A non-probing packet with the highest number so far, from an address that has not, makes the server challenge that address: at once, after 1 s, then doubling, for 3 PTOs or 3 s if that is longer. Where only the port is new the round trip is known, and the first wait is one PTO, 1 s at most. It keeps replying to the one in use.
+  - Once the new address answers a challenge of 1,200 bytes, however late, the server moves there and challenges the address it left. A client that never moved answers from there with a newer packet, and is followed back. What was in flight is queued again at once. Speed control and round trip start over, unless only the port changed. When they do, the first round-trip estimate is how long the answer took, at most 333 ms: an answer that was held up says little of the path.
   - The server remembers eight addresses. For a ninth it lets go of the one heard longest ago, never of the one in use, the newest or the one where the current id was first accepted.
   - **A copy gives an attacker away.** A client uses each id on one path only. When a second copy of the highest-numbered packet arrives from the address where its id was first accepted, and that one is proven, the server goes back and accepts no other address for that id. A copy from anywhere else, or one that comes late, changes nothing.
 - **M4.** An address that has not answered a challenge is sent at most 3 times the bytes received from it. This overrides every other rule, closing included.
@@ -206,8 +206,8 @@ RFC 9002 §6. A packet is lost when one sent three or more later was acknowledge
 
 ### 8.2 Probing for an answer
 
-- A PTO sends two packets, holding the lowest unacknowledged bytes first. The PTO doubles each time.
-- Persistent congestion is declared after 3 PTOs without backoff (RFC 9002 §7.6), and brings the window to its minimum.
+- A PTO sends two packets. The first holds the lowest unacknowledged bytes, and the second goes on where it ended, or repeats them when nothing else is left to send. The PTO doubles each time.
+- Persistent congestion is declared after 3 PTOs without backoff (RFC 9002 §7.6), and brings the window to its minimum. A packet sent before that and found lost only later does not cut again: slow start would end at 2 packets.
 
 ### 8.3 Speed
 
