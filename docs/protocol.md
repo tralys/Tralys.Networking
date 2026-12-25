@@ -247,7 +247,7 @@ The prologue stands in for ALPN, as QMux §8.1 permits.
 - **T2.** A QX_PING goes out with stream bytes when none is unanswered, after every 16 KiB handed over, and at least every second. Its answer proves that everything before it arrived. At most 128 KiB may be unproven. A receiver must answer the newest ping, and only that one: QMux permits an answer, requiring it is ours.
 - **T3. Silence** starts when nothing has arrived for 1 s. The limit is the larger of 2 s and 4 lowest round trips, at most 8 s. M5's 15 s and 20 s count from the same start.
 - **T4.** A failed write stops writing only. The read side decides how the session ended. A stream that ends without CONNECTION_CLOSE is reported as lost.
-- **T5.** The closer half-closes after its last write completes. It then reads until the peer ends, until 10 s pass without a byte, counted from the close at the earliest, or 30 s in all.
+- **T5.** The closer half-closes after its last write completes. On macOS and iOS it ends TCP alone, without TLS's close_notify, after which their TLS would read nothing. By T4 nobody takes that for a goodbye. It then reads until the peer ends, until 10 s pass without a byte, counted from the close at the earliest, or 30 s in all.
 
 ## 10. Closing
 

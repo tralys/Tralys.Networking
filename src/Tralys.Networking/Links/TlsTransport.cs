@@ -17,7 +17,9 @@ internal sealed class TlsTransport(Socket socket, TlsStream stream) : ILinkTrans
 
     public async ValueTask EndWritingAsync()
     {
-        await stream.ShutdownAsync().ConfigureAwait(false);
+        // Apple's TLS reads nothing more once it has said that it writes nothing more.
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsIOS())
+            await stream.ShutdownAsync().ConfigureAwait(false);
         socket.Shutdown(SocketShutdown.Send);
     }
 

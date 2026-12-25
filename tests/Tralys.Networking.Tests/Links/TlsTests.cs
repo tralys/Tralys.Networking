@@ -85,6 +85,7 @@ public class TlsTests
     }
 
     [Test]
+    [ExcludeOn(TUnit.Core.Enums.OS.MacOs)]
     [DisplayName(
         "T5: a link is not half-closed while a read is inside its TLS: used by both at once it corrupts the memory of the whole process"
     )]
