@@ -83,9 +83,11 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
         var smoothed = recovery.RoundTrip.Smoothed;
         if (!paths.IsProven)
             return paths.Deadline(smoothed);
-        if (recovery.ProbesDue > 0 || acks.IsDue(now) || (HasRoom && OwesControl))
+        if (recovery.ProbesDue > 0 || SendsAck(now) || (HasRoom && OwesControl))
             return now;
-        var at = Math.Min(Math.Min(acks.DueAt, recovery.Deadline), Sending.Lag.Deadline);
+        var at = Math.Min(recovery.Deadline, Sending.Lag.Deadline);
+        if (!WithholdsAcks)
+            at = Math.Min(at, acks.DueAt);
         if (MayPing)
             at = Math.Min(at, silence.PingAt);
         if (IsOpen)
@@ -99,6 +101,11 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
     // A small one takes no room in the window. A full one does, and a small one in its place would be answered and hide that full ones are not. Once silent it goes anyway: what the silence took fills the window until an ack comes.
     bool MayPing =>
         At != Stage.Dialling && (recovery.HasFullSizeArrived || HasRoom || silence.IsSilent);
+
+    // A client that still got small acks would never look for a path that carries full packets.
+    bool WithholdsAcks => IsServer && silence.IsSilent && !recovery.HasFullSizeArrived;
+
+    bool SendsAck(long now) => acks.IsDue(now) && !WithholdsAcks;
 
     public override void OnDeadline(long now)
     {
@@ -200,7 +207,7 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
         if (!made.KeepsEstimates)
             Sending.Lag.StartOver();
         TellAddress();
-        if (!IsServer)
+        if (!IsServer || silence.IsSilent)
             silence.PingNow(now);
     }
 

@@ -40,6 +40,7 @@ internal sealed class ServerPaths : PathRules
         public long Credit;
         public long ChallengeAt = Micros.Never;
         public long GivesUpAt = Micros.Never;
+        public long FirstWait;
         public int Tries;
         public long RoundTrip;
         public long HeardLast;
@@ -203,23 +204,29 @@ internal sealed class ServerPaths : PathRules
             if (path.GivesUpAt == Micros.Never)
                 Ask(path, timeout, now);
             challenge = Challenges.Add(path.Route, size == ShortPacket.Datagram, now);
-            path.ChallengeAt = now + RetryAfter(path, timeout);
+            path.ChallengeAt = now + NextWait(path);
         }
         return new ProbingPacket(path.Route, response, challenge, size);
     }
 
-    long RetryAfter(Path path, long timeout)
-    {
-        var isNewPort = !path.IsProven && path.Route.Remote.IsSameHost(active.Remote);
-        var first = isNewPort ? Math.Min(timeout, FirstRetry) : FirstRetry;
-        return Math.Min(first << Math.Min(path.Tries++, MostDoublings), LongestRetry);
-    }
+    static long NextWait(Path path) =>
+        Math.Min(
+            path.FirstWait << Math.Min(path.Tries++, MostDoublings),
+            Math.Max(path.FirstWait, LongestRetry)
+        );
+
+    // `timeout` is that of the path in use until now, and nothing is known yet of one to another host.
+    long WaitFor(Path path, long timeout) =>
+        path.IsProven ? Math.Max(timeout, FirstRetry)
+        : path.Route.Remote.IsSameHost(active.Remote) ? timeout
+        : FirstRetry;
 
     static bool CanSend(Path path, int bytes) => !path.IsLimited || path.Credit >= bytes;
 
-    static void Ask(Path path, long timeout, long now)
+    void Ask(Path path, long timeout, long now)
     {
         path.Tries = 0;
+        path.FirstWait = WaitFor(path, timeout);
         path.ChallengeAt = now;
         path.GivesUpAt = now + (TimeoutsUntilGivenUp * Math.Max(timeout, FirstRetry));
     }

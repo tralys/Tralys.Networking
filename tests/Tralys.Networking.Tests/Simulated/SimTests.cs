@@ -863,6 +863,33 @@ public class SimTests
 
     [Test]
     [DisplayName(
+        "M6, H4: nobody loses its place on a full server for the time the server stood still, to a newcomer that came meanwhile: $isMeanwhile"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task FullWhilePaused(bool isMeanwhile)
+    {
+        using var place = new SimPlace(
+            62,
+            options => options with { NotLoggedIn = new GateLimits(4, 4, 4) }
+        );
+        var trying = Enumerable
+            .Range(0, 4)
+            .Select(_ => place.Connect(wifi with { PassesUdp = false }))
+            .ToList();
+        place.Pass(TimeSpan.FromSeconds(1));
+        if (isMeanwhile)
+            place.Connect(wifi);
+        place.Time.Pause(TimeSpan.FromSeconds(5));
+        if (!isMeanwhile)
+            place.Connect(wifi);
+        place.Until(() => trying.TrueForAll(one => one.IsUp || one.IsDown));
+
+        await Assert.That(trying.Count(one => one.IsUp)).IsEqualTo(4);
+    }
+
+    [Test]
+    [DisplayName(
         "M2, M5: a session on a network that works outlives a device that reports a change every 50 ms for $seconds s, at $delay ms each way"
     )]
     [Arguments(50, 25)]

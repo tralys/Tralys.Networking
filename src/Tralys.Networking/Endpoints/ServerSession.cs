@@ -24,7 +24,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
         entropy = client.Entropy ?? worker.Entropy;
         Dial = new ServerDial(this, Link, now);
         Link.SetAddress(new PeerAddress(admission.Address));
-        if (!admission.TryHandOver(Evict))
+        if (!admission.TryHandOver(Evict, worker.Clock))
             Evict();
     }
 

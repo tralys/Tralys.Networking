@@ -336,6 +336,42 @@ public class EngineTests
 
     [Test]
     [DisplayName(
+        "RFC 9000 §14.2, M8: once a path has stopped carrying full packets a server sends no small ones there either, or its client would not look for another, while a client goes on acknowledging: server $isServer"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SaysNothingSmall(bool isServer)
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(isServer));
+        end.Append(new byte[3_000]);
+        var acks = new PriorityQueue<long, long>();
+        var small = 0;
+        for (var now = 0L; now < 10 * Micros.Second; now += Ms)
+        {
+            while (acks.TryPeek(out var number, out var due) && due <= now)
+            {
+                acks.Dequeue();
+                peer.Ack(now, (number, number));
+            }
+            if (now % (100 * Ms) == 0)
+                peer.Send(Ping, now);
+            if (end.Core.Deadline(now) <= now)
+                end.Core.OnDeadline(now);
+            foreach (var packet in peer.Read(now))
+            {
+                if (end.Core.IsSilent && packet.Size < ShortPacket.Datagram)
+                    small++;
+                if (packet.IsEliciting && packet.Size < 1_100)
+                    acks.Enqueue(packet.Number, now + (40 * Ms));
+            }
+        }
+
+        await Assert.That(end.Core.IsSilent).IsTrue();
+        await Assert.That(small == 0).IsEqualTo(isServer);
+    }
+
+    [Test]
+    [DisplayName(
         "RFC 9002 §6.1: a packet is lost once three later ones are acknowledged, or 9/8 of a round trip after it was sent"
     )]
     public async Task LossThresholds()

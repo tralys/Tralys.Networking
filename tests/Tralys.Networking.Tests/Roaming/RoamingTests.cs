@@ -213,6 +213,26 @@ public class RoamingTests
     }
 
     [Test]
+    [DisplayName(
+        "M8: a client is told nothing on a path that no longer brings it full packets, and leaves it for another"
+    )]
+    public async Task Narrows()
+    {
+        var times = await SettleTimes(
+            seed => new RoamingWorld(Wifi(), seed),
+            world =>
+            {
+                var wifi = world.Device ?? throw new InvalidOperationException();
+                wifi.Down(isV6: false).LargestPacket = 1_100;
+                world.Say(world.Server, 1_120);
+            },
+            limit: 12 * Second
+        );
+
+        await Assert.That(times[^1] / Ms).IsLessThanOrEqualTo(8_000);
+    }
+
+    [Test]
     [DisplayName("M1: a path that works only $way is left")]
     [Arguments("up")]
     [Arguments("down")]

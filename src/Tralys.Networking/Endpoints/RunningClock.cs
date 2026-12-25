@@ -19,6 +19,7 @@ internal sealed class RunningClock
     long skipped;
     long seen;
     long resumedAt;
+    long now;
     int pausesInARow;
 
     // What a moment of this clock is by the time provider's. Any thread; right but for a pause noticed since.
@@ -37,7 +38,12 @@ internal sealed class RunningClock
 
     long StoodStill => (stoodStill?.Invoke().Ticks ?? 0) / TimeSpan.TicksPerMicrosecond;
 
-    public long Now { get; private set; }
+    // As of the last pass. Any thread may ask.
+    public long Now
+    {
+        get => Volatile.Read(ref now);
+        private set => Volatile.Write(ref now, value);
+    }
 
     // It has been paused again and again with next to nothing between, so no answer will come without a pause.
     public bool RunsRarely => pausesInARow >= PausesInARow;

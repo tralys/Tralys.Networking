@@ -19,11 +19,18 @@ internal sealed class Admission(AcceptGate gate, NetAddress address, long entere
     }
 
     long heardAt;
+    RunningClock? clock;
     volatile Stage at = Stage.Gone;
 
     public NetAddress Address { get; } = address;
     public long EnteredAt { get; } = enteredAt;
-    public long HeardAt => Volatile.Read(ref heardAt);
+    public bool HasSpoken => Volatile.Read(ref heardAt) != 0;
+
+    // By its worker's clock, or what waits unread after a pause of ours would count as silence.
+    public TimeSpan Waits =>
+        clock is null
+            ? gate.Since(Volatile.Read(ref heardAt))
+            : TimeSpan.FromMicroseconds(clock.Now - Volatile.Read(ref heardAt));
 
     // Only the gate changes it, under its lock. Any thread may ask.
     public Stage At
@@ -49,10 +56,22 @@ internal sealed class Admission(AcceptGate gate, NetAddress address, long entere
     // Ends whatever holds the place. Called on another client's thread, and touched under the gate's lock alone.
     public Action? Evict { get; set; }
 
-    public void Hear() => Volatile.Write(ref heardAt, gate.Now);
+    // 0 stands for "nothing heard yet".
+    public void Hear() => Volatile.Write(ref heardAt, Math.Max(1, clock?.Now ?? gate.Now));
 
     // From now on `evict` ends whatever holds the place. False when a newcomer already has it: then `evict` is not called.
-    public bool TryHandOver(Action evict) => gate.TryHandOver(this, evict);
+    public bool TryHandOver(Action evict, RunningClock? clock = null) =>
+        gate.TryHandOver(this, evict, clock);
+
+    // Under the gate's lock.
+    public void HandOver(Action evict, RunningClock? clock)
+    {
+        Evict = evict;
+        if (clock is null)
+            return;
+        this.clock = clock;
+        Hear();
+    }
 
     public void EndHandshake() => gate.EndHandshake(this);
 
@@ -87,8 +106,9 @@ internal sealed class AcceptGate(
     readonly Dictionary<NetAddress, HashSet<Admission>> bySubscriber = [];
     readonly Dictionary<NetAddress, HashSet<Admission>> byNetwork = [];
 
-    // 0 stands for "nothing heard yet".
-    public long Now => Math.Max(1, time.GetTimestamp());
+    public long Now => time.GetTimestamp();
+
+    public TimeSpan Since(long then) => time.GetElapsedTime(then);
 
     // Those that are over are not counted: they make room for whoever comes.
     public int Count
@@ -148,13 +168,13 @@ internal sealed class AcceptGate(
         return isSeated;
     }
 
-    public bool TryHandOver(Admission admission, Action evict)
+    public bool TryHandOver(Admission admission, Action evict, RunningClock? clock)
     {
         lock (gate)
         {
             if (admission.HasLeft)
                 return false;
-            admission.Evict = evict;
+            admission.HandOver(evict, clock);
             return true;
         }
     }
@@ -281,7 +301,7 @@ internal sealed class AcceptGate(
     }
 
     // One for one: whoever holds more than its share since there was room for it is not emptied at once. Each group lies within the next, so whoever goes from one makes way in the others too.
-    bool TryFindRoom(
+    static bool TryFindRoom(
         HashSet<Admission>? members,
         int mostHandshaking,
         int most,
@@ -299,18 +319,19 @@ internal sealed class AcceptGate(
         return members.Count < most || evicted.Count > 0 || TryFind(members, evicted);
     }
 
-    bool TryFind(IEnumerable<Admission> from, List<Admission> evicted)
+    static bool TryFind(IEnumerable<Admission> from, List<Admission> evicted)
     {
         Admission? over = null;
         Admission? silent = null;
         Admission? slow = null;
+        var longest = longWait;
         foreach (var one in from)
             if (one.IsOver)
                 over = over is null || one.EndedAt < over.EndedAt ? one : over;
-            else if (one.HeardAt == 0)
+            else if (!one.HasSpoken)
                 silent = silent is null || one.EnteredAt < silent.EnteredAt ? one : silent;
-            else if (time.GetElapsedTime(one.HeardAt, Now) > longWait)
-                slow = slow is null || one.HeardAt < slow.HeardAt ? one : slow;
+            else if (one.Waits is var waits && waits > longest)
+                (slow, longest) = (one, waits);
         if ((over ?? silent ?? slow) is not { } worst)
             return false;
         evicted.Add(worst);

@@ -61,7 +61,7 @@ internal sealed partial class QuicCore
         if (!isProbe)
             probedTo = 0;
         var isPing = MayPing && silence.PingAt <= now;
-        var sendsAck = acks.IsDue(now);
+        var sendsAck = SendsAck(now);
         var sendsData = HasRoom && speed.OpensAt <= now && Sending.TryPeek(out _);
         var sendsControl = (HasRoom || isProbe) && OwesControl;
         if (!(isProbe || isPing || sendsAck || sendsData || sendsControl))

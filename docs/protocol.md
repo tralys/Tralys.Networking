@@ -14,7 +14,16 @@ One connection carries one reliable, ordered stream of messages each way. The st
 
 The carrier is chosen once, at the start, and never changes.
 
-Every MUST of these standards that applies is met, with three departures: the window kept through a loss (§8.3), how often a client asks a new path whether it works (M2), and the PING that leaves though the window is full (M1). Rules named S, M, T, C and H are ours, and cover what the standards leave open.
+Every MUST of these standards that applies is met, with six departures:
+
+1. the window kept through a loss (§8.3);
+2. how often a client asks a new path whether it works (M2);
+3. the PING that leaves though the window is full (M1);
+4. the small acks a client goes on sending on a path that no longer carries its full packets (M8);
+5. the challenges left unanswered when more than eight wait at once (H3);
+6. a fault of our own, which the other side is not told of (§10).
+
+Rules named S, M, T, C and H are ours, and cover what the standards leave open.
 
 ### What leaving out the QUIC handshake costs
 
@@ -173,8 +182,8 @@ Nothing negotiates these on UDP, so both ends fix them:
   - A device may report only that some address or route has come or gone, which IPv6 addresses do all day on an IPv4 session. That is a network change only if the session is silent, or the device would send to the server from another address than the socket in use is bound to.
   - A login under way and a session on TLS have no other path, and take no notice of reports.
 - **M3. The server moves only to an address that has answered.**
-  - A non-probing packet with the highest number so far, from an address that has not, makes the server challenge that address: at once, after 1 s, then doubling, for 3 PTOs or 3 s if that is longer. Where only the port is new the round trip is known, and the first wait is one PTO, 1 s at most. It keeps replying to the one in use.
-  - Once the new address answers a challenge of 1,200 bytes, however late, the server moves there and challenges the address it left. A client that never moved answers from there with a newer packet, and is followed back. What was in flight is queued again at once. Speed control and round trip start over, unless only the port changed. When they do, the first round-trip estimate is how long the answer took, at most 333 ms: an answer that was held up says little of the path.
+  - A non-probing packet with the highest number so far, from an address that has not, makes the server challenge that address: at once, after 1 s, then doubling, for 3 PTOs or 3 s if that is longer. Where only the port is new the round trip is known, and the first wait is one PTO. It keeps replying to the one in use.
+  - Once the new address answers a challenge of 1,200 bytes, however late, the server moves there and challenges the address it left, again after 1 s or a PTO, whichever is longer. A client that never moved answers from there with a newer packet, and is followed back. What was in flight is queued again at once, and a server that had fallen silent sends a PING. Speed control and round trip start over, unless only the port changed. When they do, the first round-trip estimate is how long the answer took, at most 333 ms: an answer that was held up says little of the path.
   - The server remembers eight addresses. For a ninth it lets go of the one heard longest ago, never of the one in use, the newest or the one where the current id was first accepted.
   - **A copy gives an attacker away.** A client uses each id on one path only. When a second copy of the highest-numbered packet arrives from the address where its id was first accepted, and that one is proven, the server goes back and accepts no other address for that id. A copy from anywhere else, or one that comes late, changes nothing.
 - **M4.** An address that has not answered a challenge is sent at most 3 times the bytes received from it. This overrides every other rule, closing included.
@@ -183,6 +192,8 @@ Nothing negotiates these on UDP, so both ends fix them:
   - **A client that slept goes by the calendar,** on every carrier, since its own clock may have stood still while the server let go by M5. Before each read it reckons by the calendar how long ago the newest thing the server has answered was sent. When that is over 15 s, and over 1 s more than its own clock counted, the server has 3 s to answer something sent from then on: with an ack, or the answer to a challenge or a QX_PING. Without one the session ends as in M5 as soon as it is silent. A calendar that somebody has set looks the same, and ends no session whose server answers.
 - **M7.** IPv4 and IPv6 are equal. An IPv4 player on an IPv6 socket is reported by the plain IPv4 address. A client drops what comes from another address than it sent to. A server socket bound to every address cannot promise the right one where the host has several of one family, so such a server names the one it uses, at most one of each family. It then has a socket for each family, on the same port.
 - **M8.** After a move, every ack-needing packet is padded to 1,200 bytes until one of that size is acknowledged. The same holds once packets have been lost for M1's limit, or 3 round trips if that is longer, with none as large as the largest of them acknowledged. A path that carries only smaller ones is then silent by M1. While packets have to be full, a PING waits for room in the window as data does, until the session is silent.
+  - A server that is silent while its packets have to be full sends no small ones either, as RFC 9000 §14.2 demands: its acks go along with the next full PING. Only a client can look for another path (M2), and one that went on being acknowledged in small packets never would.
+  - A client in that state looks for a path by itself, and goes on acknowledging in small packets. We depart from §14.2 there: what the server sends would stop coming too, for as long as the client finds no other path.
 - **M9.** A server follows at most three moves a second. A packet from elsewhere beyond that changes nothing, and the next one is judged anew.
 
 ## 6. The stream
@@ -194,7 +205,7 @@ Nothing negotiates these on UDP, so both ends fix them:
 
 ## 7. Acknowledging
 
-- An ACK goes out at once on every second ack-needing packet, on one that arrives out of order or after a gap, and when a packet was not kept; otherwise within 25 ms.
+- An ACK goes out at once on every second ack-needing packet, on one that arrives out of order or after a gap, and when a packet was not kept; otherwise within 25 ms. M8 has a silent server wait longer.
 - A packet is acknowledged only when everything in it was kept.
 - At most 32 ranges are remembered. Ranges an acknowledged ACK reported are dropped.
 
@@ -236,6 +247,8 @@ QMux draft-02 is pinned. After Started, each side's first frame is QX_TRANSPORT_
 - its window, as `initial_max_stream_data_bidi_local` from the client and `_remote` from the server;
 - from the server, `initial_max_streams_bidi` 1.
 
+The first and the last never differ, so what the other side says there is checked for its form and not looked at.
+
 `max_record_size` is left at its default, so a record holds at most 16,382 bytes of frames. On a WebSocket all of this, the prologue included, travels in binary messages. Where one ends means nothing to the receiver.
 
 Frames sent here are STREAM, MAX_STREAM_DATA, STREAM_DATA_BLOCKED, CONNECTION_CLOSE, QX_TRANSPORT_PARAMETERS and QX_PING. PADDING, MAX_DATA and DATA_BLOCKED are read and change nothing. RESET_STREAM, STOP_SENDING and the stream-count frames close with PROTOCOL_VIOLATION, as in §4.4. A frame QMux prohibits, such as PING or ACK, closes with FRAME_ENCODING_ERROR.
@@ -264,7 +277,7 @@ An application's reason travels in CONNECTION_CLOSE 0x1d as its error code. The 
 | 0xFFFF0001 | `Overflow`: C4, or the memory limits of H5 |
 | 0xFFFF0002 | `MessageTooLarge` |
 | 0xFFFF0003 | `NumbersExhausted`: packet 2^28 - 65,536 is reached |
-| 0xFFFF0004 | `Fault`: this side failed while serving the connection. Never sent, since what failed may be what would send it |
+| 0xFFFF0004 | `Fault`: this side failed while serving the connection. Never sent, though RFC 9000 §11.1 wants it told, since what failed may be what would send it |
 | 0xFFFF0005 | `SilentTooLong`: M5 ended the session. On UDP see C3 |
 | 0xFFFF0006 | `LoginEnded`: the login ended before both sides agreed on a carrier (S6) |
 | 0xFFFF0007 | `Outdated`: the client's version or fingerprints are not the server's. Sent in Refuse |
@@ -278,11 +291,11 @@ An address means one IPv4 address or one IPv6 /64. A network means a /24 or a /4
 - **H1.** For each packet: parse, find the id, verify, then check the replay window of 8,192 numbers and move it. Checking the number first would tell an observer, by its speed, whether it had been seen (RFC 9001 §9.5). An unknown id or a packet that does not verify is never answered, not even by what is left of a closed session, and costs its sender no budget.
 - **H2** is in §4.3.
 - **H3.** A connection may send 4,000 packets a second, burst 8,000. What goes beyond is dropped.
-  - Every 16 frames in a packet count as another one. A PATH_CHALLENGE counts as 512 frames, and 4 messages, 8 ranges that an ACK names, or 16 of our packets that it has us look through as one each.
+  - Every 16 frames in a packet count as another one. A PATH_CHALLENGE counts as 512 frames, and 4 messages, 8 ranges that an ACK names, or 16 of our packets that it has us look through as one each. Of the challenges that wait at the same time eight are answered, where RFC 9000 §8.2.2 wants an answer to each: an answer is 1,200 bytes long.
   - TLS and a WebSocket can drop nothing, so there messages alone count, and a link that is past the limit is not read until it is back within it.
 - **H4.** Everybody not logged in shares one pool of places, 4,096 by default, of which 1,024 may be held by those who have not said Hello.
   - Its first half is open to whoever comes. Once that is taken, an address and a network have limits of their own, 16 and 256 by default, and 16 and 128 before Hello. Whoever is past one makes room for the newcomer, one for one.
-  - Room is made, at once and without a goodbye, by the first of these there is: one that is over and only lingers (T5, C3), the one that ended first; one that has sent nothing, oldest first; the one kept waiting longest for its next byte, or once through TLS for its next whole record, if over 4 s, which is more than a client that tries UDP takes to choose (S3). Without any the newcomer is refused. A server with no connection to spare does the same.
+  - Room is made, at once and without a goodbye, by the first of these there is: one that is over and only lingers (T5, C3), the one that ended first; one that has sent nothing, oldest first; the one kept waiting longest for its next byte, or once through TLS for its next whole record, if over 4 s, which is more than a client that tries UDP takes to choose (S3). That is counted by the clock of the worker that reads it, up to when it last looked: a pause of the process is no waiting (M6). Without any the newcomer is refused. A server with no connection to spare does the same.
   - A session that had logged in takes a place again once it is over.
   - A WebSocket behind a proxy that names the client counts from its request. Until then it has one of a fixed number of places, given out by the same rule.
   - A session on TLS gets at most 8 reads before the others have had their turn.

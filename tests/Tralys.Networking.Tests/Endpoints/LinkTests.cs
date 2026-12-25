@@ -116,10 +116,13 @@ public class LinkTests
                 links[^1].SayHello();
             for (var step = 0; step < 3; step++)
                 place.Step();
-            // Longer than anybody with nothing to say may keep a place that is wanted.
-            time.Pass(2.2);
+            // Twice this is longer than anybody with nothing to say may keep a place that is wanted.
+            for (var step = 0; step < 11; step++)
+            {
+                time.Pass(0.2);
+                place.Step();
+            }
         }
-        place.Step();
 
         await Assert
             .That(links.Select(link => link.IsLetGo))

@@ -143,13 +143,13 @@ public class ServerMoveTests
         return new(first, new IssuedIds(End.FirstIds, new CountingIds(), entropy), entropy);
     }
 
-    static PathMove? Prove(ServerPaths paths, Route route, long now)
+    static PathMove? Prove(ServerPaths paths, Route route, long now, int timeout = 100)
     {
         paths.OnPacket(route, ShortPacket.Datagram);
-        paths.OnNewest(route, 0, 100 * Ms, now);
-        while (paths.TryTake(100 * Ms, now, out var probe))
+        paths.OnNewest(route, 0, timeout * Ms, now);
+        while (paths.TryTake(timeout * Ms, now, out var probe))
             if (probe.Route == route && probe.Challenge is { } challenge)
-                return paths.OnAnswer(challenge, 100 * Ms, now);
+                return paths.OnAnswer(challenge, timeout * Ms, now);
         return null;
     }
 
@@ -320,31 +320,48 @@ public class ServerMoveTests
 
     [Test]
     [DisplayName(
-        "M3: where only the port is new a challenge is sent again after 1, 2, 4 and 8 timeouts, and the address left is asked no sooner than any other"
+        "M3: where only the port is new a challenge is sent again after 1, 2, 4 and 8 timeouts of $timeout ms, and to the address left no sooner than after a second or a timeout"
     )]
-    public async Task AsksNewPort()
+    [Arguments(100, new long[] { 0, 100, 300, 700, 1_500 }, new long[] { 0, 1_000 })]
+    [Arguments(1_500, new long[] { 0, 1_500 }, new long[] { 0, 1_500 })]
+    public async Task AsksNewPort(int timeout, long[] expected, long[] expectedOld)
     {
         var paths = ProvenAt(At(1));
         var next = At(1, port: 2);
         paths.OnPacket(next, 5_000);
-        paths.OnNewest(next, 0, 100 * Ms, 0);
+        paths.OnNewest(next, 0, timeout * Ms, 0);
         var asked = Asked(0);
-        Prove(paths, next, 10 * Micros.Second);
+        Prove(paths, next, 10 * Micros.Second, timeout);
         var askedOld = Asked(10 * Micros.Second);
 
-        await Assert
-            .That(asked)
-            .IsEquivalentTo([0L, 100L, 300L, 700L, 1_500L], CollectionOrdering.Matching);
-        await Assert.That(askedOld).IsEquivalentTo([0L, 1_000L], CollectionOrdering.Matching);
+        await Assert.That(asked).IsEquivalentTo(expected, CollectionOrdering.Matching);
+        await Assert.That(askedOld).IsEquivalentTo(expectedOld, CollectionOrdering.Matching);
 
         List<long> Asked(long from)
         {
             var times = new List<long>();
             for (var now = from; now < from + (5 * Micros.Second); now += 100 * Ms)
-                while (paths.TryTake(100 * Ms, now, out _))
+                while (paths.TryTake(timeout * Ms, now, out _))
                     times.Add((now - from) / Ms);
             return times;
         }
+    }
+
+    [Test]
+    [DisplayName(
+        "M3: a server that had fallen silent says at once on the way it moves to that it hears the client"
+    )]
+    public async Task AnswersOnceMoved()
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        var (at, _) = peer.RunUntil(_ => end.Core.IsSilent);
+        peer.From = At(1);
+        peer.Send([FrameType.Ping, .. new byte[1_100]], at);
+        peer.Send($"1b {ChallengeTo(peer, At(1), at):x16} 01", at + (40 * Ms));
+        var said = peer.Read(at + (40 * Ms));
+
+        await Assert.That(end.Core.Active).IsEqualTo(At(1));
+        await Assert.That(said.Exists(packet => packet.To == At(1) && packet.Ack != null)).IsTrue();
     }
 
     [Test]

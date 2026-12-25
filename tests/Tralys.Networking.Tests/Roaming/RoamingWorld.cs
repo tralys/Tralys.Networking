@@ -138,13 +138,18 @@ sealed class RoamingWorld : IClientSockets
             {
                 if (end.Core.IsOver)
                     return;
-                var message = new byte[bytes];
-                BinaryPrimitives.WriteInt32LittleEndian(message, sentMessages[IndexOf(end)]++);
-                end.Append(message);
-                Serve(end);
+                Say(end, bytes);
                 Talk(end, every, bytes);
             }
         );
+    }
+
+    public void Say(End end, int bytes)
+    {
+        var message = new byte[bytes];
+        BinaryPrimitives.WriteInt32LittleEndian(message, sentMessages[IndexOf(end)]++);
+        end.Append(message);
+        Serve(end);
     }
 
     int IndexOf(End end) => end == Client ? 0 : 1;

@@ -8,7 +8,7 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 |---|---|---|
 | 2.2 | Stream data arrives as an ordered byte stream | `StreamTests.EverySeed`, `EngineTests.EverySeed`, `JudgeTests.Talks` |
 | 2.2 | The data at an offset never changes | `StreamTests.EverySeed`, `EngineTests.EverySeed` |
-| 2.2, 4.1, 19.9, 19.10 | Nothing is sent past the peer's limit | `StreamTests.BlockedSender` |
+| 2.2, 4.1, 4.6, 19.9, 19.10 | Nothing is sent past the peer's limit for the stream | `StreamTests.BlockedSender`. The limits for all streams together and for their number are the same between any two ends (protocol.md §4.5 and §9.1), and nothing reaches them |
 | 4.1, 19.9, 19.10 | Data past our limit closes with FLOW_CONTROL_ERROR | `EngineTests.Hostile`, `RecordTests.Hostile` on TLS |
 | 4.1 | A limit that does not rise is ignored | `StreamTests.BlockedSender` |
 | 4.2, 4.6 | Credit is given without waiting to be asked | `EngineTests.Credit` |
@@ -26,7 +26,7 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 8.2.1, 8.2.2 | Challenges and responses are padded to 1,200 B unless the 3 times limit forbids it | `RoamingTests.SmallPath`, `ClientMoveTests.AnswersOnTheActivePath`, `ServerMoveTests.Amplification` |
 | 8.2.1 | A small datagram with one is still read | `ClientMoveTests.AnswersOnTheActivePath` |
 | 8.2.1, 8.2.3 | A path proven small is proven again at full size | `RoamingTests.SmallPath`, `RoamingTests.NewMappingOntoSmallPath` |
-| 8.2.2, 19.17 | A challenge is answered at once, with its data, on the path it came by, once | `LimitTests.WriteRuns` for a server, `JudgeTests.Moves` for the path at both ends |
+| 8.2.2, 19.17 | A challenge is answered at once, with its data, on the path it came by, once | `LimitTests.WriteRuns` for a server, `JudgeTests.Moves` for the path and the data at both ends. Of those that wait at once only eight: **our departure**, H3, `AbuseTests.Challenges` |
 | 8.2.2 | The challenger does not insist on that path | `ServerMoveTests.AnswerFromElsewhere` |
 | 9 | No move before the handshake is confirmed | `ClientMoveTests.NotBeforeOpen`: a client looks for another path only once open |
 | 9 | A changed peer address is validated unless it was before | `ServerMoveTests.LatePacketFromBefore`, `ServerMoveTests.Asks` |
@@ -35,19 +35,19 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 9.3.2 | A failed move goes back to the last proven address | `RoamingTests.CopiesFirst`: an address that does not answer never takes the session |
 | 9.3.3 | The old path is challenged too | `ServerMoveTests.Asks` |
 | 9.4 | The old path teaches the new one nothing, and speed and round trip start over | `ClientMoveTests.Moves`, `ServerMoveTests.AnswerFromElsewhere`, `CubicTests.StartsOver` |
-| 9.4 | The validation timer is no more aggressive than a PTO | `ServerMoveTests.Asks`: the server's is 1 s at first. `ServerMoveTests.AsksNewPort`: one PTO where only the port is new. The client asks every 250 ms: **our departure**, M2 |
+| 9.4 | The validation timer is no more aggressive than a PTO | `ServerMoveTests.Asks`: the server's is 1 s at first. `ServerMoveTests.AsksNewPort`: one PTO where only the port is new, and to the address left the longer of the two. The client asks every 250 ms: **our departure**, M2 |
 | 9.5 | An id is used on one path only | `RoamingTests.Ids`; `EndpointTests.OwnAddressOnly` for the socket |
 | 9.7 | IPv6 flow labels do not link paths | Left to the operating system: a new socket gets a new label |
 | 10.2.1 | A closing endpoint answers at most 3 times what it gets | `ClosingTests.ClosedSessionAnswers`: each answer is smaller than three of the packets it answers |
 | 10.2.2 | A draining endpoint sends nothing, but one CONNECTION_CLOSE before it begins | `EngineTests.PeerCloses` |
-| 10.2.3, 11.1 | A fatal error is told in CONNECTION_CLOSE | `EngineTests.Hostile` |
+| 10.2.3, 11.1 | A fatal error of the peer's is told in CONNECTION_CLOSE | `EngineTests.Hostile`. One of our own is not: **our departure**, protocol.md §10 |
 | 12.3 | Packet numbers rise and are never reused | `EngineTests.EverySeed`, `PacketTests.NothingIsUsedTwice` |
 | 12.3 | A number is processed once, judged after decryption | `PacketTests.Refuses` |
 | 12.4 | An empty packet closes with PROTOCOL_VIOLATION | `EngineTests.Hostile` |
 | 12.4 | An unknown frame closes with FRAME_ENCODING_ERROR | `EngineTests.Hostile` |
 | 12.4 | Frame types use the shortest encoding | `EngineTests.Hostile` |
 | 13.1 | Acknowledged only when everything was processed | `EngineTests.RefusedPacket` |
-| 13.2.1 | Acknowledged once, within 25 ms | `EngineTests.Acknowledging` |
+| 13.2.1 | Acknowledged once, within 25 ms | `EngineTests.Acknowledging`. Where §14.2 forbids a small packet the ack goes with the next full one: `EngineTests.SaysNothingSmall` |
 | 13.2.1 | One ack-only packet per ack-needing packet, none for ack-only ones | `EngineTests.Acknowledging` |
 | 13.2.3 | A range is kept until its packets can no longer be accepted | `PacketTests.Refuses`, `EngineTests.AckRangesKept` |
 | 13.2.5 | Ack delay leaves out what we did not cause | `GateTests.Pauses`: of a pause of the process it counts 250 ms at most |
@@ -56,8 +56,8 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 13.3 | Loss brings a speed-control response | `CubicTests.SlowStart` |
 | 14 | The path carries 1,200 B; no fragments; Don't Fragment set | `UdpSocketTests.NeverFragments` reads the option back, on macOS for IPv6 alone. `DialTests.Times` for the fall back to TLS |
 | 14 | A datagram of the wrong size never closes a connection | `LimitTests.WrongSizes` |
-| 14.2 | On a path under 1,200 B sending stops | `RoamingTests.NewMappingOntoSmallPath`, `ServerMoveTests.LatePacketFromBefore`, and `EngineTests.NarrowedPath` where the path in use becomes one |
-| 17.1 | The full number before any ack, then enough bytes, read back in whatever order they come | `PacketTests.Numbers`, `PacketTests.NumbersSurviveLoss` |
+| 14.2 | On a path under 1,200 B sending stops, but for full packets and closes | `RoamingTests.NewMappingOntoSmallPath`: a server does not move onto one. `EngineTests.NarrowedPath`, `EngineTests.SaysNothingSmall` and `RoamingTests.Narrows` where the path in use becomes one. A client goes on acknowledging there: **our departure**, M8 |
+| 17.1 | The full number before any ack, then enough bytes, read right though others were lost or came first | `PacketTests.Numbers`, `PacketTests.NumbersSurviveLoss` |
 | 17.3.1 | A zero fixed bit is dropped; reserved bits are 0, else PROTOCOL_VIOLATION | `EngineTests.HeaderBits`, `EngineTests.EverySeed` |
 | 17.4 | A disabled spin bit is ignored | `EngineTests.HeaderBits` |
 | 19.3 | Both ACK types are read | `JudgeTests.OddPackets` |
@@ -134,7 +134,7 @@ Left out:
 | 6.2.2.1 | No PTO while the 3 times limit blocks sending | `DialTests.UnprovenChoice`: until its first address has answered a server sends nothing but probes |
 | 6.2.4, 7.5, 7.6.2 | A PTO sends ack-needing packets, unblocked and counted | `EngineTests.ProbeTimeouts`, `EngineTests.ProbesGoOn`, `LimitTests.ProbesAsk` |
 | 7 | The controller meets RFC 8085 §3.1 | `SpeedTests.Shares`: at most 1.5 times the share of one competing CUBIC flow. `SpeedTests.Policed`: at most 2.5 times what CUBIC loses on a link that drops the excess. Both simulated. A drop in bandwidth is simulated in `bench/` only |
-| 7 | The window holds, except for probes | `EngineTests.EverySeed`. A PING passes it too, a full one only once silent: **our departure**, M1 and M8, held by `ServerMoveTests.PingsOnceSilent` |
+| 7 | The window holds, except for probes | `EngineTests.EverySeed`. A PING passes it too, a full one only once silent or beside the answer to a challenge: **our departure**, M1 and M8, held by `ServerMoveTests.PingsOnceSilent` |
 | 7.3.1 | Loss ends slow start | `CubicTests.SlowStart` |
 | 7.4 | A loss after the first acknowledged packet counts | `EngineTests.PersistentCongestion` |
 | 7.6.2 | Persistent congestion brings the minimum window | `CubicTests.Persistent`, `CubicTests.Kept`. A packet from before it that is found lost later does not cut again, unlike in the pseudocode of B.8: `EngineTests.LostBeforeCollapse` |
@@ -175,7 +175,7 @@ Left out: §2 defines the words. §4.6 on ECN: ECN is not used. §4.10 on HyStar
 | 5.1 | Prohibited parameters close with TRANSPORT_PARAMETER_ERROR; unknown ones are ignored | `RecordTests.Hostile`, `RecordTests.Tolerant` |
 | 5.2 | Record sizes keep to the limit; a limit under 16,382 closes | `RecordTests.Hostile`, `RecordTests.Tolerant` |
 | 6 | Reading never waits for the application | `RecordTests.Arrives`, whose ring is often full |
-| RFC 9000 7.4 | A bad or repeated parameter closes with TRANSPORT_PARAMETER_ERROR | `RecordTests.Hostile` |
+| RFC 9000 7.4 | A bad parameter, or one of the standard's that comes twice, closes with TRANSPORT_PARAMETER_ERROR | `RecordTests.Hostile` |
 | RFC 9000 4.6 | A stream count above 2^60 closes with TRANSPORT_PARAMETER_ERROR | `QmuxTests.OddRecords` |
 
 Left out:
