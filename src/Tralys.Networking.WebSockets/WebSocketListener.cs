@@ -117,13 +117,7 @@ public sealed class WebSocketListener : IDisposable
             var transport = new WebSocketTransport(webSocket);
             isAccepted = door.Accept(new Accepted(transport, place, OffersUdp: false));
         }
-        catch (Exception failed)
-            when (failed
-                    is IOException
-                        or SocketException
-                        or OperationCanceledException
-                        or ObjectDisposedException
-            ) { }
+        catch (Exception) { }
         finally
         {
             if (!isAccepted)

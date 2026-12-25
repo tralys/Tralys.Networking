@@ -136,9 +136,12 @@ static class WebSocketHandshake
     static bool TryReadTarget(ReadOnlySpan<byte> line, out ReadOnlySpan<byte> target)
     {
         target = default;
-        if (!line.StartsWith("GET "u8) || !line.EndsWith(" HTTP/1.1"u8))
+        if (!line.StartsWith("GET "u8))
             return false;
-        target = line["GET ".Length..^" HTTP/1.1".Length];
+        target = line["GET ".Length..];
+        if (!target.EndsWith(" HTTP/1.1"u8))
+            return false;
+        target = target[..^" HTTP/1.1".Length];
         var query = target.IndexOf((byte)'?');
         if (query >= 0)
             target = target[..query];

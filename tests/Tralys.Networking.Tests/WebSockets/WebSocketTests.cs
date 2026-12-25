@@ -256,6 +256,7 @@ public class WebSocketTests
         using var listener = Open(place);
         var (path, _, first) = await Ask(listener, Request(path: "/other"));
         var (key, _, second) = await Ask(listener, Request(key: "c2hvcnQ="));
+        var (nothing, _, fourth) = await Ask(listener, "GET HTTP/1.1\r\n\r\n");
         using var third = new Socket(
             AddressFamily.InterNetwork,
             SocketType.Stream,
@@ -273,9 +274,11 @@ public class WebSocketTests
         var length = await third.ReceiveAsync(answer);
         first.Dispose();
         second.Dispose();
+        fourth.Dispose();
 
         await Assert.That(path).IsEqualTo("404");
         await Assert.That(key).IsEqualTo("400");
+        await Assert.That(nothing).IsEqualTo("400");
         await Assert.That(Encoding.ASCII.GetString(answer, 0, length)).StartsWith("HTTP/1.1 101");
     }
 
