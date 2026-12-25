@@ -22,7 +22,28 @@ internal sealed class Signal
 {
     public Cell Posted;
 
-    public SemaphoreSlim Semaphore { get; } = new(0);
+    // No SemaphoreSlim: it yields some 65 times before it sleeps, and each may take 10 ms while every core is busy.
+    readonly object gate = new();
+    bool isPosted;
+
+    public void Wait(int milliseconds)
+    {
+        lock (gate)
+        {
+            if (!isPosted && milliseconds != 0)
+                Monitor.Wait(gate, milliseconds);
+            isPosted = false;
+        }
+    }
+
+    public void Post()
+    {
+        lock (gate)
+        {
+            isPosted = true;
+            Monitor.Pulse(gate);
+        }
+    }
 }
 
 internal sealed class Region(int size) : IShared

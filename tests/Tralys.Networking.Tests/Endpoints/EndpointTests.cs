@@ -160,16 +160,28 @@ public class EndpointTests
             (_, _, _, _) => true
         );
 
+        var told = default(Exception);
+        try
+        {
+            await tls.AuthenticateAsClientAsync(
+                "localhost",
+                null,
+                SslProtocols.Tls12,
+                checkCertificateRevocation: false
+            );
+            // Windows judges the client's certificate once the handshake is over, so there the first read tells.
+            await tls.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false);
+        }
+        catch (Exception failed) when (failed is AuthenticationException or IOException)
+        {
+            told = failed;
+        }
+
+        await Assert.That(told).IsNotNull();
         await Assert
-            .That(() =>
-                tls.AuthenticateAsClientAsync(
-                    "localhost",
-                    null,
-                    SslProtocols.Tls12,
-                    checkCertificateRevocation: false
-                )
-            )
-            .Throws<AuthenticationException>();
+            .That(told?.GetBaseException())
+            .IsNotTypeOf<SocketException>()
+            .Because($"TLS is to say it: {told}");
         await Assert.That(await client.GetStream().ReadAsync(new byte[1])).IsEqualTo(0);
     }
 
@@ -855,8 +867,9 @@ public class EndpointTests
                 Certificate = right,
             }
         );
+        // Windows connects to no wildcard address.
         using var relay = new Relay(
-            place.Server.LocalEndPoint,
+            new IPEndPoint(IPAddress.IPv6Loopback, place.Server.LocalEndPoint.Port),
             BothFamilies.FreePort(),
             isV6: true,
             hangsUpOn: 1

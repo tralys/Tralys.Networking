@@ -72,7 +72,7 @@ internal readonly struct Hardware : IMemory
     public static void Get(Region region, int at, scoped Span<byte> target) =>
         region.Bytes.AsSpan(at, target.Length).CopyTo(target);
 
-    public static void Wait(Signal signal, int milliseconds) => signal.Semaphore.Wait(milliseconds);
+    public static void Wait(Signal signal, int milliseconds) => signal.Wait(milliseconds);
 
-    public static void Post(Signal signal) => signal.Semaphore.Release();
+    public static void Post(Signal signal) => signal.Post();
 }

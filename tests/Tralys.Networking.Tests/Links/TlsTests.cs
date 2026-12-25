@@ -224,7 +224,8 @@ public class TlsTests
             Serving(certificate),
             TlsSettings.ForClient("localhost", [])
         );
-        using var rang = new SemaphoreSlim(0);
+        // Never disposed: a read that was under way still rings once its link is let go of.
+        var rang = new SemaphoreSlim(0);
         using var client = new LinkStream(near, () => rang.Release());
         using var server = new LinkStream(far, () => rang.Release());
         var got = new List<byte>();

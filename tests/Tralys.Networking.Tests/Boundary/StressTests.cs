@@ -157,6 +157,42 @@ public class StressTests
         await Assert.That(rounds).IsGreaterThan(0);
     }
 
+    [Test]
+    [DisplayName("A park of a millisecond takes no longer than a sleep though every core is busy")]
+    public async Task ParksBriefly()
+    {
+        var bell = new Doorbell<Hardware>("bell", 0);
+        var isOver = false;
+        var busy = Enumerable
+            .Range(0, 2 * Environment.ProcessorCount)
+            .Select(_ =>
+                Start(() =>
+                {
+                    while (!Volatile.Read(ref isOver))
+                        Thread.SpinWait(1_000);
+                })
+            )
+            .ToList();
+        var parked = new List<double>();
+        var slept = new List<double>();
+        for (var i = 0; i < 15; i++)
+        {
+            parked.Add(Took(() => bell.Park(1)));
+            slept.Add(Took(() => Thread.Sleep(1)));
+        }
+        Volatile.Write(ref isOver, true);
+        busy.ForEach(one => one.Join());
+
+        await Assert.That(parked.Order().ElementAt(7)).IsLessThan(slept.Order().ElementAt(7) + 50);
+
+        static double Took(Action wait)
+        {
+            var began = Stopwatch.GetTimestamp();
+            wait();
+            return Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+        }
+    }
+
     static Thread Start(ThreadStart body)
     {
         var thread = new Thread(body) { IsBackground = true };
