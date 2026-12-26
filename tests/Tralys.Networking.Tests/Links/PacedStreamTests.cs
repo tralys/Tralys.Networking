@@ -138,39 +138,60 @@ public class PacedStreamTests
 
     [Test]
     [DisplayName(
-        "H3, H4: pings without end cost the thread that reads a WebSocket next to nothing, a stranger's nothing at all, and are answered no faster than 16 KiB a second: a stranger's $isStranger"
+        "H3, H4: pings without end cost the thread that reads a WebSocket next to nothing, a stranger's nothing at all, whatever comes between them, and are read no faster than 128 KiB a second: a stranger's $isStranger, $payload bytes of payload after every $pings"
     )]
-    [Arguments(true, 0)]
-    [Arguments(false, 18_000)]
-    public async Task Pings(bool isStranger, int mostInPlace)
+    [Arguments(true, 2_800, 0, 0)]
+    [Arguments(false, 2_800, 0, 1_500)]
+    [Arguments(false, 160, 4_400, 15_000)]
+    public async Task Pings(bool isStranger, int pings, int payload, int mostInPlace)
     {
+        byte[] ping = [0x89, 0x80, 0, 0, 0, 0];
+        byte[] message =
+            payload == 0
+                ? []
+                :
+                [
+                    0x82,
+                    0xFE,
+                    (byte)(payload >> 8),
+                    (byte)payload,
+                    0,
+                    0,
+                    0,
+                    0,
+                    .. new byte[payload],
+                ];
+        byte[] round = [.. Enumerable.Repeat(ping, pings).SelectMany(one => one), .. message];
         using var time = new Waits();
         var below = new Scripted(Stream.Null);
-        below.Give(
-            Enumerable
-                .Range(0, 100_000)
-                .SelectMany(_ => new byte[] { 0x89, 0x80, 0, 0, 0, 0 })
-                .ToArray()
-        );
+        below.Give(Enumerable.Repeat(round, 84_000 / pings).SelectMany(one => one).ToArray());
         using var link = WebSocketTransport.Serve(below, time);
-        var reading = Ask(link, new byte[100], isStranger).AsTask();
+        var wait = time.Next();
+        var got = 0;
         while (time.Passed < TimeSpan.FromSeconds(1) && !below.IsRead.Task.IsCompleted)
         {
-            await Task.WhenAny(time.Next(), below.IsRead.Task);
-            time.Pass();
+            var reading = Ask(link, new byte[16_384], isStranger).AsTask();
+            while (
+                await Task.WhenAny(reading, wait, below.IsRead.Task) == wait
+                && time.Passed < TimeSpan.FromSeconds(1)
+            )
+            {
+                wait = time.Next();
+                time.Pass();
+            }
+            got += reading.IsCompletedSuccessfully ? await reading : 0;
         }
 
         await Assert.That(below.TakenByAsker).IsLessThanOrEqualTo(mostInPlace);
-        await Assert.That(below.Taken).IsBetween(48_000, 54_000);
-        await Assert.That(reading.IsCompleted).IsFalse();
+        await Assert.That(below.Taken - got).IsBetween(155_000, 175_000);
     }
 
     [Test]
     [DisplayName(
         "H3, H4: $what on a TLS link are read at once by the thread that asks: $isInPlace, and held back where they bring little: $isHeldBack"
     )]
-    [Arguments("a thousand records of 1,000 bytes", 1_000, 1_000, false, true, false)]
-    [Arguments("a stranger's", 1_000, 1_000, true, false, false)]
+    [Arguments("five hundred records of 1,000 bytes", 500, 1_000, false, true, false)]
+    [Arguments("a stranger's", 500, 1_000, true, false, false)]
     [Arguments("three thousand records of one byte", 3_000, 1, false, false, true)]
     public async Task Records(
         string what,

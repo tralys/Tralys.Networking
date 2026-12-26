@@ -117,7 +117,7 @@ new Thread(() =>
 ```
 
 - `Append` copies the message into a queue and never waits. A connection whose queue overflows, at 2 MiB unless set, is closed with `DownCause.Overflow`.
-- `Admit` says that the application knows the client. Until then it may send messages of up to 8 KiB, then 64 KiB, and a full server may drop it for a newcomer. A real server reads a login ticket from the first message before it admits. The client cannot tell when that was, so it sends nothing larger until the server has answered.
+- `Admit` says that the application knows the client. Until then it may send messages of up to 8 KiB, then 64 KiB, a full server may drop it for a newcomer, and off UDP each `PumpWorker` takes no more than one read from it. A real server reads a login ticket from the first message before it admits. The client cannot tell when that was, so it sends nothing larger until the server has answered.
 - `Received.Bytes` are valid until the next `TryReceive`.
 - To stop a server, call `BeginDrain` on the loop's thread, go on as before until `IsDrained`, then dispose it. Its workers pump until then, and their threads end on `IsDisposed`, as a thread that pumps a client does on the client's.
 

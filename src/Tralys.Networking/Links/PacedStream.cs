@@ -2,35 +2,38 @@ using System.Runtime.CompilerServices;
 
 namespace Tralys.Networking.Links;
 
-// A peer may send framing without payload for ever, and whatever unpacks it goes on reading for as long.
-internal class PacedStream(Stream inner, TimeProvider time) : LinkedStream(inner)
+// A peer may send framing without end, with or without payload between, and whatever unpacks it goes on reading for as long.
+internal class PacedStream(Stream inner, TimeProvider time, int mostInPlace) : LinkedStream(inner)
 {
-    // Holds a whole TLS record, which is no payload until its last byte is there.
-    const int MostInPlace = 17 * 1_024;
+    // Where TLS lies above: a whole record of it, which is no payload until its last byte is there.
+    public const int MostInPlaceOfTls = 17 * 1_024;
+
     const int MostAtOnce = 32 * 1_024;
-    const int BytesPerSecond = 16 * 1_024;
 
-    // Each byte of payload pays for this many of framing, so that no honest sender of small messages is held back.
-    const int Worth = 4;
-
-    long framing;
-    long settledAt = time.GetTimestamp();
+    Framing inPlace = new(16 * 1_024, time);
+    Framing atOnce = new(128 * 1_024, time);
 
     // Then it is unpacked beside the thread that asks. Any other read has to end there, or whoever asks once a frame gets one a frame.
-    public bool BringsLittle => framing > MostInPlace && Settle() > MostInPlace;
+    public bool BringsMuchFraming { get; private set; }
 
     // Task.Yield would come back to the context of whoever pumps.
     public static ConfiguredTaskAwaitable LeaveThread() =>
         Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
-    public void Delivered(int payload) => framing = Math.Max(0, framing - ((long)Worth * payload));
+    public void Delivered(int payload)
+    {
+        inPlace.Take(payload);
+        atOnce.Take(payload);
+    }
 
     public override ValueTask<int> ReadAsync(
         Memory<byte> buffer,
         CancellationToken cancellationToken = default
     )
     {
-        var reading = BringsLittle
+        // Judged here alone: whoever asks for more has unpacked what came before, and until then payload would pass for framing.
+        BringsMuchFraming = inPlace.IsOver(mostInPlace);
+        var reading = BringsMuchFraming
             ? ReadAsideAsync(buffer, cancellationToken)
             : Inner.ReadAsync(buffer, cancellationToken);
         return reading.IsCompletedSuccessfully
@@ -44,28 +47,42 @@ internal class PacedStream(Stream inner, TimeProvider time) : LinkedStream(inner
 
     protected int Count(int length)
     {
-        framing += length;
+        inPlace.Add(length);
+        atOnce.Add(length);
         return length;
     }
 
     async ValueTask<int> ReadAsideAsync(Memory<byte> buffer, CancellationToken cancellationToken)
     {
         await LeaveThread();
-        if (framing > MostAtOnce)
-            await Task.Delay(
-                    TimeSpan.FromSeconds((framing - MostAtOnce) / (double)BytesPerSecond),
-                    time,
-                    cancellationToken
-                )
+        if (atOnce.IsOver(MostAtOnce))
+            await Task.Delay(atOnce.Until(MostAtOnce), time, cancellationToken)
                 .ConfigureAwait(false);
         return await Inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
     }
 
-    long Settle()
+    // What has come and is no payload, less what may come in the time that has passed.
+    struct Framing(int perSecond, TimeProvider time)
     {
-        var now = time.GetTimestamp();
-        var allowed = time.GetElapsedTime(settledAt, now).TotalSeconds * BytesPerSecond;
-        settledAt = now;
-        return framing = (long)Math.Max(0, framing - allowed);
+        long bytes;
+        long settledAt = time.GetTimestamp();
+
+        public void Add(int length) => bytes += length;
+
+        public void Take(int payload) => bytes = Math.Max(0, bytes - payload);
+
+        public bool IsOver(int most)
+        {
+            if (bytes <= most)
+                return false;
+            var now = time.GetTimestamp();
+            var allowed = time.GetElapsedTime(settledAt, now).TotalSeconds * perSecond;
+            settledAt = now;
+            bytes = (long)Math.Max(0, bytes - allowed);
+            return bytes > most;
+        }
+
+        public readonly TimeSpan Until(int most) =>
+            TimeSpan.FromSeconds((bytes - most) / (double)perSecond);
     }
 }

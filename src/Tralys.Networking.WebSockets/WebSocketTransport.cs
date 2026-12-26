@@ -9,9 +9,11 @@ sealed class WebSocketTransport(WebSocket socket, PacedStream? below) : ILinkTra
     // An empty fragment moves nothing on, so nobody may send them without end.
     const int MostEmpty = 64;
 
+    const int MostInPlace = 1_024;
+
     public static WebSocketTransport Serve(Stream opened, TimeProvider time)
     {
-        var below = new PacedStream(opened, time);
+        var below = new PacedStream(opened, time, MostInPlace);
         var socket = WebSocket.CreateFromStream(
             below,
             // Its own keep-alive can stop our reads. The engine pings.
@@ -26,7 +28,7 @@ sealed class WebSocketTransport(WebSocket socket, PacedStream? below) : ILinkTra
 
     public async ValueTask<int> ReadAsync(Memory<byte> target, bool isAside)
     {
-        if (below is not null && (isAside || below.BringsLittle))
+        if (below is not null && (isAside || below.BringsMuchFraming))
             await PacedStream.LeaveThread();
         for (var left = MostEmpty; left > 0; left--)
         {

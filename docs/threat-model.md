@@ -34,7 +34,7 @@ Nobody outside the project has reviewed any of this. Tests hold most of the rule
 | Make the server ask an address named in a certificate, and wait for it | Nothing a certificate names is ever fetched (H6) |
 | Send without end, to keep a worker from everybody else | Each session gets a few reads, then the others have their turn (H4) |
 | Break the UDP socket with packets that are too long, or with forged ICMP messages | An error such a packet or message can cause costs one failed read, and never ends the socket |
-| Send only what TLS or a WebSocket deals with by itself, such as pings or key updates, so that a read never ends | It is unpacked beside the worker's thread, at 16 KiB a second (H3, H4). **Hundreds of such links still cost processor time** |
+| Send only what TLS or a WebSocket deals with by itself, such as pings or key updates, so that a read never ends | It is unpacked beside the worker's thread, at 128 KiB a second (H3, H4). **Hundreds of such links still cost processor time** |
 | Flood the UDP port | **Not stopped here.** Unverified packets are cheap to drop, but bandwidth is the host's to defend |
 
 ### 2. Someone on the path who can read and change traffic

@@ -84,7 +84,8 @@ public static class WebSocketClient
                             var reached = await reach(host, stop).ConfigureAwait(false);
                             return below = new PacedStream(
                                 new NetworkStream(reached.Socket, ownsSocket: true),
-                                options.Time
+                                options.Time,
+                                PacedStream.MostInPlaceOfTls
                             );
                         }
                     );

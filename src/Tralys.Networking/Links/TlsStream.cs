@@ -14,7 +14,7 @@ internal sealed class TlsStream : SslStream
     TlsStream(Turns turns)
         : base(turns) => this.turns = turns;
 
-    public bool BringsLittle => turns.BringsLittle;
+    public bool BringsMuchFraming => turns.BringsMuchFraming;
 
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public override async ValueTask<int> ReadAsync(
@@ -52,7 +52,7 @@ internal sealed class TlsStream : SslStream
         await sending.ConfigureAwait(false);
     }
 
-    sealed class Turns(Stream inner, TimeProvider time) : PacedStream(inner, time)
+    sealed class Turns(Stream inner, TimeProvider time) : PacedStream(inner, time, MostInPlaceOfTls)
     {
         readonly SemaphoreSlim turn = new(1);
 

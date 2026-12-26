@@ -67,6 +67,8 @@ internal sealed class ClientDial : Dial
     {
         if (Core is not { IsOver: true, EndedWith: { } ended })
             host.OnFailed(cause);
+        else if (ended.Cause == DownCause.Fault)
+            host.OnFailed(DownCause.Lost);
         else if (ended.Reason == NetReason.LoginEnded && ended.Cause != DownCause.Local)
             host.OnFailed(ended.Cause);
         base.End(cause);

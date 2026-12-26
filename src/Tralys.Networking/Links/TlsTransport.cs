@@ -13,7 +13,7 @@ internal sealed class TlsTransport(Socket socket, TlsStream stream) : ILinkTrans
             : null;
 
     public ValueTask<int> ReadAsync(Memory<byte> target, bool isAside) =>
-        isAside || stream.BringsLittle ? ReadAsideAsync(target) : stream.ReadAsync(target);
+        isAside || stream.BringsMuchFraming ? ReadAsideAsync(target) : stream.ReadAsync(target);
 
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<int> ReadAsideAsync(Memory<byte> target)
