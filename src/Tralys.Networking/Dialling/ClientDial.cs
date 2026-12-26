@@ -65,8 +65,10 @@ internal sealed class ClientDial : Dial
 
     protected override void End(DownCause cause)
     {
-        if (Core is not { IsOver: true })
+        if (Core is not { IsOver: true, EndedWith: { } ended })
             host.OnFailed(cause);
+        else if (ended.Reason == NetReason.LoginEnded && ended.Cause != DownCause.Local)
+            host.OnFailed(ended.Cause);
         base.End(cause);
     }
 

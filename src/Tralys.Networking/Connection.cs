@@ -57,7 +57,7 @@ public static class NetReason
     /// <summary>The connection sent as many packets as its key may protect.</summary>
     public const uint NumbersExhausted = 0xFFFF_0003;
 
-    /// <summary>This side failed while serving the connection. The other side hears <see cref="DownCause.Fault"/> on UDP and <see cref="DownCause.Lost"/> elsewhere, with other reasons.</summary>
+    /// <summary>One side failed while serving the connection, or broke the protocol. When it is this side that failed, the other hears so on UDP, and elsewhere <see cref="DownCause.Lost"/>.</summary>
     public const uint Fault = 0xFFFF_0004;
 
     /// <summary>Nothing was heard for too long.</summary>

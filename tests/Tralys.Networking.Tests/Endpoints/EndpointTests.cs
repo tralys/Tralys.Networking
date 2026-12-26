@@ -1216,6 +1216,7 @@ public class EndpointTests
         place.Until(() => client.IsDown);
 
         await Assert.That(client.Heard[^1].Cause).IsEqualTo(DownCause.Fault);
+        await Assert.That(client.Heard[^1].Reason).IsEqualTo(NetReason.Fault);
         await Assert.That(place.AtServer[^1].Reason).IsEqualTo(NetReason.Fault);
     }
 

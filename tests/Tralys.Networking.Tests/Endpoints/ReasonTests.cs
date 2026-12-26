@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using Tralys.Networking.Endpoints;
+using Tralys.Networking.Testing;
 using Tralys.Networking.Tests.Links;
 using Tralys.Networking.Tests.Simulated;
 using Tralys.Networking.WebSockets;
@@ -57,6 +58,29 @@ public class ReasonTests
         await Assert.That(heard[^1].Text).IsNotEmpty();
         await Assert.That(heard[^1].Text).DoesNotContain("without saying why");
         await Assert.That(told.Count(line => line.Contains("TLS with a client"))).IsEqualTo(1);
+    }
+
+    [Test]
+    [DisplayName(
+        "A login that its server's drain cuts short always comes with a reason, however far it had got"
+    )]
+    public async Task CutShort()
+    {
+        const uint reason = 5;
+        using var place = new SimPlace(3);
+        for (var i = 0; i < 60; i++)
+        {
+            place.Connect(new SimPath { Delay = TimeSpan.FromMilliseconds(20) });
+            place.Pass(TimeSpan.FromMilliseconds(5));
+        }
+        place.Server.BeginDrain(reason, TimeSpan.FromSeconds(5));
+        place.Until(() => place.Clients.TrueForAll(client => client.IsDown));
+        var cutShort = place.Clients.FindAll(client => !client.IsUp);
+
+        await Assert.That(cutShort.Count).IsGreaterThan(20);
+        await Assert
+            .That(cutShort.FindAll(one => one.Heard[^1] is { Text: "", Reason: not reason }))
+            .IsEmpty();
     }
 
     [Test]

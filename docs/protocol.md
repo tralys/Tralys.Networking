@@ -276,7 +276,7 @@ An application's reason travels in CONNECTION_CLOSE 0x1d as its error code. The 
 | 0xFFFF0001 | `Overflow`: C4, or the memory limits of H5 |
 | 0xFFFF0002 | `MessageTooLarge` |
 | 0xFFFF0003 | `NumbersExhausted`: packet 2^28 - 65,536 is reached |
-| 0xFFFF0004 | `Fault`: this side failed while serving the connection. Never sent: on UDP the other side is told INTERNAL_ERROR once, if what failed can still send it, and elsewhere the link ends |
+| 0xFFFF0004 | `Fault`: one side failed while serving the connection, or broke the protocol. Never sent: it stands for every code of 0x1c when an application is told. Of a failure the other side is told INTERNAL_ERROR once on UDP, if what failed can still send it, and elsewhere the link ends |
 | 0xFFFF0005 | `SilentTooLong`: M5 ended the session. On UDP see C3 |
 | 0xFFFF0006 | `LoginEnded`: the login ended before both sides agreed on a carrier (S6) |
 | 0xFFFF0007 | `Outdated`: the client's version or fingerprints are not the server's. Sent in Refuse |
