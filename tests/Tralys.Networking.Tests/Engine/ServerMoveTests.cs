@@ -143,10 +143,10 @@ public class ServerMoveTests
         return new(first, new IssuedIds(End.FirstIds, new CountingIds(), entropy), entropy);
     }
 
-    static PathMove? Prove(ServerPaths paths, Route route, long now, int timeout = 100)
+    static PathMove? Prove(ServerPaths paths, Route route, long now, int timeout = 100, long id = 0)
     {
         paths.OnPacket(route, ShortPacket.Datagram);
-        paths.OnNewest(route, 0, timeout * Ms, now);
+        paths.OnNewest(route, id, timeout * Ms, now);
         while (paths.TryTake(timeout * Ms, now, out var probe))
             if (probe.Route == route && probe.Challenge is { } challenge)
                 return paths.OnAnswer(challenge, timeout * Ms, now);
@@ -198,6 +198,107 @@ public class ServerMoveTests
         await Assert.That(afterCopy).IsEqualTo(At(0));
         await Assert.That(moved).IsEqualTo(At(5));
         await Assert.That(paths.Active).IsEqualTo(At(5));
+    }
+
+    [Test]
+    [DisplayName(
+        "M3: a stranger whose copy of the first packet after a move came first is shut out by the original"
+    )]
+    public async Task CopiedAfterAMove()
+    {
+        var paths = Besieged();
+        Prove(paths, At(5), 30 * Micros.Second, id: 1);
+        paths.OnNewest(At(1), 1, 100 * Ms, 31 * Micros.Second);
+        var strayed = paths.Active;
+        paths.OnCopyOfNewest(At(5), 1, 100 * Ms, 32 * Micros.Second);
+
+        await Assert.That(strayed).IsEqualTo(At(1));
+        await Assert.That(paths.Active).IsEqualTo(At(5));
+    }
+
+    [Test]
+    [DisplayName(
+        "M3: a stranger's copy from a third address does not send the session back to a port its client has left"
+    )]
+    public async Task CopyFromAThirdAddress()
+    {
+        var paths = Besieged();
+        Prove(paths, At(0, port: 2), 30 * Micros.Second);
+        paths.OnCopyOfNewest(At(2), 0, 100 * Ms, 31 * Micros.Second);
+
+        await Assert.That(paths.Active).IsEqualTo(At(0, port: 2));
+    }
+
+    [Test]
+    [DisplayName(
+        "M3: however many addresses a stranger sends from, the one where the id in use was first accepted is not forgotten"
+    )]
+    public async Task HomeIsKept()
+    {
+        var paths = Besieged();
+        paths.OnNewest(At(1), 0, 100 * Ms, 30 * Micros.Second);
+        for (var other = 10; other < 20; other++)
+            paths.OnPacket(At(other), 100);
+        paths.OnCopyOfNewest(At(0), 0, 100 * Ms, 31 * Micros.Second);
+
+        await Assert.That(paths.Active).IsEqualTo(At(0));
+    }
+
+    [Test]
+    [DisplayName(
+        "M3: for a ninth address the one heard longest ago goes, not the one known longest"
+    )]
+    public async Task HeardLongestAgo()
+    {
+        var paths = Besieged();
+        for (var other = 10; other < 15; other++)
+            paths.OnPacket(At(other), 100);
+        paths.OnPacket(At(1), 100);
+        paths.OnPacket(At(20), 100);
+        paths.OnNewest(At(1), 0, 100 * Ms, 30 * Micros.Second);
+
+        await Assert.That(paths.Active).IsEqualTo(At(1));
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §8.2.1: a new address is asked at once and after a second, however many packets come from it"
+    )]
+    public async Task AsksBySeconds()
+    {
+        var paths = ProvenAt(At(0));
+        paths.OnPacket(At(1), 100 * ShortPacket.Datagram);
+        var asked = new List<long>();
+        for (var now = 0L; now < 2 * Micros.Second; now += 100 * Ms)
+        {
+            paths.OnNewest(At(1), 0, 100 * Ms, now);
+            while (paths.TryTake(100 * Ms, now, out _))
+                asked.Add(now / Ms);
+        }
+
+        await Assert.That(asked).IsEquivalentTo([0L, 1_000L], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §9.4: the timeout is not doubled on a new path for what went unanswered on the old"
+    )]
+    public async Task TimeoutStartsOver()
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        end.Append(new byte[10]);
+        peer.Read(0);
+        var now = 8 * Micros.Second;
+        peer.Run(now);
+        peer.From = At(1);
+        peer.Send([FrameType.Ping, .. new byte[1_100]], now);
+        peer.Send($"1b {ChallengeTo(peer, At(1), now):x16}", now);
+        peer.Read(now);
+
+        await Assert.That(end.Core.Active).IsEqualTo(At(1));
+        await Assert
+            .That(end.Core.Recovery.Deadline - now)
+            .IsEqualTo(end.Core.Recovery.RoundTrip.Timeout);
     }
 
     [Test]

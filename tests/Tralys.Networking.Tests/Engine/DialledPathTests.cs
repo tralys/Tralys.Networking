@@ -44,6 +44,40 @@ public class DialledPathTests
 
     [Test]
     [DisplayName(
+        "S3: a server that has heard our answer does not end the dial before it has answered ours"
+    )]
+    public async Task HeardBeforeAnswered()
+    {
+        var paths = Paths(dialsFrom: 0);
+        var challenge = Asked(paths, 0);
+        paths.OnAnswerHeard();
+        var isEarly = paths.TryEndDial();
+        paths.OnAnswer(challenge, 0, 40 * Micros.Millisecond);
+
+        await Assert.That(isEarly).IsFalse();
+        await Assert.That(paths.TryEndDial()).IsTrue();
+    }
+
+    [Test]
+    [DisplayName("M2: a socket opened when no id is left for it is closed at once")]
+    public async Task WithoutIds()
+    {
+        var paths = new ClientPaths(
+            sockets,
+            new HeldIds([1]),
+            silence,
+            0,
+            false,
+            new SimRandom(1).Fill
+        );
+        paths.OnSilent(0);
+
+        await Assert.That(sockets.Opened).IsGreaterThan(0);
+        await Assert.That(sockets.Kept).IsEqualTo(0);
+    }
+
+    [Test]
+    [DisplayName(
         "M2: the next path is tried 8 s after a win at the latest, however late the answer came"
     )]
     public async Task LateWin()

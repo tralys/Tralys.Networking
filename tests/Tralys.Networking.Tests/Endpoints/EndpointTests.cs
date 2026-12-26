@@ -4,8 +4,10 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using Tralys.Networking.Dialling;
 using Tralys.Networking.Endpoints;
 using Tralys.Networking.Links;
+using Tralys.Networking.Paths;
 using Tralys.Networking.Tests.Links;
 using Tralys.Networking.Udp;
 using Tralys.Networking.WebSockets;
@@ -795,6 +797,40 @@ public class EndpointTests
         await Assert.That(isAwake).IsTrue();
         await Assert.That(hasMoved).IsEqualTo(what != "a dispose");
         await Assert.That(client.IsDrained).IsEqualTo(what is "a close" or "a dispose");
+    }
+
+    [Test]
+    [DisplayName(
+        "S9: a Welcome's keys are gone from the bytes a client's link was read into once they are read"
+    )]
+    public async Task WipesWhatItRead()
+    {
+        var link = new ScriptedLink();
+        using var client = new NetClient(
+            new NetClientOptions { Network = new UdpTap(hasUdp: false) { Link = link } }
+        );
+        client.Connect(new NetEndpoint("localhost", 1), []);
+        link.Say(
+            Prologue.Write(
+                Prologue.Version,
+                65_536,
+                udpPort: 1,
+                new ulong[HeldIds.Limit],
+                bytes => bytes.Fill(0xAB),
+                out _
+            )
+        );
+        SpinWait.SpinUntil(
+            () =>
+            {
+                client.Pump();
+                return link.Reads == 2;
+            },
+            TimeSpan.FromSeconds(10)
+        );
+
+        await Assert.That(link.Reads).IsEqualTo(2);
+        await Assert.That(link.ReadsInto.Span.Contains((byte)0xAB)).IsFalse();
     }
 
     [Test]

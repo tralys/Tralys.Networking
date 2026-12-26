@@ -144,7 +144,7 @@ public class CubicTests
             capped.OnAcknowledged([packet], roundTrip, true, now);
         }
 
-        await Assert.That(capped.Window).IsBetween(needed, needed * 14 / 10);
+        await Assert.That(capped.Window).IsBetween(needed * 12 / 10, needed * 14 / 10);
     }
 
     [Test]
@@ -323,6 +323,42 @@ public class CubicTests
         cubic.OnFound(late.Number);
 
         await Assert.That(cubic.Window).IsEqualTo(2 * Datagram);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9438 §4.6: packets lost together cut again when one of them left after the last cut"
+    )]
+    public async Task LostOnBothSidesOfACut()
+    {
+        FillOnce();
+        FillOnce();
+        var before = Packet();
+        Pass(Ms);
+        Lose();
+        var once = cubic.Window;
+        Pass(Ms);
+        cubic.OnLost([before, Packet()], false, now);
+
+        await Assert.That(cubic.Window).IsLessThan(once);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9438 §4.9.2: a window that has outgrown the one before a false cut is not taken back to it"
+    )]
+    public async Task FalseCutOutgrown()
+    {
+        FillOnce();
+        Pass(Ms);
+        Lose();
+        var lost = number - 1;
+        for (var i = 0; i < 200; i++)
+            FillOnce();
+        var grown = cubic.Window;
+        cubic.OnFound(lost);
+
+        await Assert.That(cubic.Window).IsEqualTo(grown);
     }
 
     [Test]

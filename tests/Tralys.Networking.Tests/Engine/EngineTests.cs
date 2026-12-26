@@ -127,15 +127,20 @@ public class EngineTests
 
     [Test]
     [DisplayName(
-        "RFC 9000 §10.2.2: a received close is answered with one that names no error, and then nothing is sent"
+        "RFC 9000 §10.2.2: a received close, [$frame], is answered with one that names no error, and then nothing is sent"
     )]
-    public async Task PeerCloses()
+    [Arguments("1d 05 00", 5U, DownCause.PeerReason)]
+    [Arguments("1c 0a 00 00", 0x0AU, DownCause.Fault)]
+    [Arguments("1d c000000100000005 00", uint.MaxValue, DownCause.PeerReason)]
+    public async Task PeerCloses(string frame, uint reason, DownCause cause)
     {
         var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
         end.Append(new byte[100]);
-        peer.Send("1d 05 00", 0);
+        peer.Send(frame, 0);
 
-        await Assert.That(end.Core.EndedWith).IsEqualTo(CloseWord.Abort(5, DownCause.PeerReason));
+        await Assert
+            .That((end.Core.EndedWith?.Reason, end.Core.EndedWith?.Cause))
+            .IsEqualTo((reason, cause));
         var said = peer.Read(0).Single().Frames.Single();
         await Assert.That((said.Type, said.Values[0])).IsEqualTo((FrameType.CloseTransport, 0L));
         await Assert.That(peer.Read(0)).IsEmpty();
@@ -191,6 +196,7 @@ public class EngineTests
         await Assert
             .That(onTime.Concat(second).Concat(gap).Any(packet => packet.IsEliciting))
             .IsFalse();
+        await Assert.That(late.Single().Ack?.Values[0]).IsEqualTo(Ms >> 3);
         await Assert.That(forAnAck).IsEmpty();
     }
 
@@ -484,7 +490,7 @@ public class EngineTests
 
     [Test]
     [DisplayName(
-        "RFC 9002 §5.3 and §6.2.1: a sample moves the smoothed round trip by an eighth and its variation by a quarter, and the timeout is the first, four of the second and 25 ms"
+        "RFC 9002 §5.3 and §6.2.1: a sample moves the smoothed round trip by an eighth and its variation by a quarter, less what the peer says it waited, and the timeout is the first, four of the second and 25 ms"
     )]
     public async Task Timeout()
     {
@@ -495,6 +501,12 @@ public class EngineTests
         await Assert.That(roundTrip.Smoothed).IsEqualTo(105 * Ms);
         await Assert.That(roundTrip.Variation).IsEqualTo(47_500);
         await Assert.That(roundTrip.Timeout).IsEqualTo((105 + 190 + 25) * Ms);
+        await Assert.That(roundTrip.LossDelay).IsEqualTo(140 * Ms * 9 / 8);
+
+        roundTrip.TryAdd(0, 125 * Ms, ackDelay: 20 * Ms, 2 * Ms);
+
+        await Assert.That(roundTrip.Smoothed).IsEqualTo(105 * Ms);
+        await Assert.That(roundTrip.Variation).IsEqualTo(47_500 * 3 / 4);
     }
 
     [Test]
@@ -516,8 +528,10 @@ public class EngineTests
     }
 
     [Test]
-    [DisplayName("RFC 9002 §5.3: a peer claiming a second of ack delay is not believed")]
-    public async Task ClaimedAckDelay()
+    [DisplayName("RFC 9002 §5.3: a peer claiming an ack delay of $eighths x 8 µs is not believed")]
+    [Arguments(Micros.Second >> 3)]
+    [Arguments(1L << 60)]
+    public async Task ClaimedAckDelay(long eighths)
     {
         var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
         var now = 0L;
@@ -536,7 +550,7 @@ public class EngineTests
                 var number = peer.Read(now).Single().Number;
                 now += roundTrip;
                 var claim = new byte[Varint.MaxSize];
-                var size = Varint.Write(claim, Micros.Second >> 3);
+                var size = Varint.Write(claim, eighths);
                 peer.Send([FrameType.Ack, 0x40, (byte)number, .. claim[..size], 0, 0], now);
             }
         }
@@ -610,6 +624,24 @@ public class EngineTests
         peer.Ack(80 * Ms, (sent[3], probe));
 
         await Assert.That(end.Core.Recovery.Lost).IsEqualTo(2);
+        await Assert.That(end.Core.Recovery.RoundTrip.IsMeasured).IsFalse();
+    }
+
+    [Test]
+    [DisplayName("RFC 9002 §6.1.2: an older ack that comes late does not call off a loss timer")]
+    public async Task OvertakenAck()
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true));
+        var sent = new List<long>();
+        for (var i = 0; i < 4; i++)
+        {
+            end.Append(new byte[10]);
+            sent.Add(peer.Read(0).Single().Number);
+        }
+        peer.Ack(80 * Ms, (sent[3], sent[3]));
+        peer.Ack(81 * Ms, (sent[0], sent[0]));
+
+        await Assert.That(end.Core.Recovery.Deadline).IsLessThan(100 * Ms);
     }
 
     [Test]
@@ -691,12 +723,14 @@ public class EngineTests
     [Arguments("it lasted for two and a half", 2.5, false)]
     [Arguments("a packet between arrived", 4, false)]
     [Arguments("an ack-only packet between arrived", 4, false)]
+    [Arguments("no round trip was known then", 4, false)]
     public async Task PersistentCongestion(string between, double timeouts, bool isPersistent)
     {
         var speed = new RecordingWindow(64 * ShortPacket.Datagram);
         var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true) { Speed = speed });
         var first = SendOne(100 * Ms);
-        peer.Ack(120 * Ms, (first, first));
+        if (!between.StartsWith("no round trip", StringComparison.Ordinal))
+            peer.Ack(120 * Ms, (first, first));
         var start = 200 * Ms;
         var span = (long)(timeouts * end.Core.Recovery.RoundTrip.Timeout);
         SendOne(start);

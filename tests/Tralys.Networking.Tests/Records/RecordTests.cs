@@ -345,6 +345,48 @@ public class RecordTests
     }
 
     [Test]
+    [DisplayName(
+        "C1, E: a drain ends in Down after ten seconds, though the peer never ends its side of the link"
+    )]
+    public async Task DrainsToNobody()
+    {
+        var end = Told(isServer: true, Parameters);
+        end.Append([1]);
+        end.Close(CloseWord.Drain(7));
+        while (end.Write(0) is not null)
+            end.Core.OnWritten();
+        end.Receive((10 * Second) - 1);
+        var isEarly = end.Has(ReceivedKind.Down);
+        var next = end.Core.Deadline((10 * Second) - 1);
+        end.Receive(10 * Second);
+
+        await Assert.That(isEarly).IsFalse();
+        await Assert.That(next).IsEqualTo(10 * Second);
+        await Assert.That(end.DownWhy).IsEqualTo(CloseWord.Drain(7));
+    }
+
+    [Test]
+    [DisplayName(
+        "C1: a drain that its link does not take becomes an abort after ten seconds, though nothing comes to wake it"
+    )]
+    public async Task DrainsIntoAStuckLink()
+    {
+        var end = Told(isServer: true, Parameters);
+        end.Append(new byte[2_000]);
+        end.Close(CloseWord.Drain(7));
+        end.Write(0);
+        var now = 0L;
+        while (!end.Core.IsEnding)
+        {
+            now = end.Core.Deadline(now);
+            end.Core.OnDeadline(now);
+        }
+
+        await Assert.That(now).IsEqualTo(10 * Second);
+        await Assert.That(end.Core.EndedWith).IsEqualTo(CloseWord.Abort(7));
+    }
+
+    [Test]
     [DisplayName("A message says when it came, however long it waited for the loop to have room")]
     public async Task ArrivalTimes()
     {

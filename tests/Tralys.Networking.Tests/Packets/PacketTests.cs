@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Testing;
 
@@ -98,6 +99,23 @@ public class PacketTests
         await Assert.That(() => secret.Seal()).Throws<InvalidOperationException>();
         await Assert.That(() => secret.Open(false)).Throws<InvalidOperationException>();
         await Assert.That(() => Sealed(sealer, 7)).Throws<InvalidOperationException>();
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "bytes")]
+    static extern ref byte[] MemoryOf(PacketSecret secret);
+
+    [Test]
+    [DisplayName(
+        "S9: a secret's memory is wiped once it has built its sender, and when it is let go of without one"
+    )]
+    public async Task WipesSecrets()
+    {
+        var (used, unused) = (new PacketSecret(Secret), new PacketSecret(Secret));
+        byte[][] memory = [MemoryOf(used), MemoryOf(unused)];
+        used.Seal();
+        unused.Dispose();
+
+        await Assert.That(memory.All(bytes => bytes.All(one => one == 0))).IsTrue();
     }
 
     [Test]

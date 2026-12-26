@@ -145,6 +145,23 @@ public class PrologueTests
     }
 
     [Test]
+    [DisplayName("§3.1: a Hello with $what is refused")]
+    [Arguments("a build id of 65 bytes", 65, 0)]
+    [Arguments("nine fingerprints", 5, 9)]
+    public async Task TooMuch(string what, int buildIdBytes, int fingerprints)
+    {
+        byte[] body =
+        [
+            .. ScriptedPeer.Hex($"0001 00200000 {buildIdBytes:x4}"),
+            .. Enumerable.Repeat((byte)'a', buildIdBytes),
+            (byte)fingerprints,
+            .. new byte[(8 * fingerprints) + 2],
+        ];
+
+        await Assert.That(Prologue.ReadHello(body)).IsNull();
+    }
+
+    [Test]
     [DisplayName(
         "§3.1, S8: a Welcome carries fresh secrets, one for each direction, that open each other's packets"
     )]
@@ -182,6 +199,23 @@ public class PrologueTests
 
         static Opening? Open(PacketOpener? opener, byte[] packet) =>
             opener?.Open(packet.ToArray(), 1, out _, out _);
+    }
+
+    [Test]
+    [DisplayName("S9: a message that was read is wiped when its reader is let go of")]
+    public async Task WipedWhenLetGo()
+    {
+        await Assert.That(IsLeft()).IsFalse();
+
+        static bool IsLeft()
+        {
+            var reader = new PrologueReader();
+            ReadOnlySpan<byte> bytes = ScriptedPeer.Hex(Hello);
+            reader.Read(ref bytes);
+            ReadOnlySpan<byte> body = reader.Body;
+            reader.Dispose();
+            return body.ContainsAnyExcept((byte)0);
+        }
     }
 
     [Test]

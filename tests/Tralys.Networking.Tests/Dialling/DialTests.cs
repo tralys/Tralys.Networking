@@ -2,7 +2,10 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Dialling;
+using Tralys.Networking.Engine;
 using Tralys.Networking.Packets;
+using Tralys.Networking.Paths;
+using Tralys.Networking.Testing;
 
 namespace Tralys.Networking.Tests.Dialling;
 
@@ -193,6 +196,54 @@ public class DialTests
         await Assert.That(world.ServerDial.At).IsEqualTo(ServerDial.Stage.Over);
         await Assert.That(world.Server.Events).IsEmpty();
         await Assert.That(world.BytesToClient).IsEqualTo(before);
+    }
+
+    sealed class WithoutUdp : IClientDialHost
+    {
+        public UdpOffer? Offered { get; private set; }
+
+        public QuicCore? CreateCore(Welcome welcome, UdpOffer offer, long now)
+        {
+            Offered = offer;
+            return null;
+        }
+
+        public void OnRefused(Refusal refusal) { }
+
+        public void OnFailed(DownCause cause) { }
+
+        public void CloseUdp() { }
+    }
+
+    [Test]
+    [DisplayName("S9: a client that has no UDP to try keeps none of the keys it was offered")]
+    public async Task UnusedKeys()
+    {
+        var host = new WithoutUdp();
+        var dial = new ClientDial(
+            host,
+            new DialWorld.Side().Worker,
+            new Hello(1, 1, "", [], []),
+            0,
+            NetTiming.LoginMicros
+        );
+        ReadOnlySpan<byte> welcome = Prologue.Write(
+            1,
+            1,
+            5_000,
+            new ulong[HeldIds.Limit],
+            new SimRandom(1).Fill,
+            out _
+        );
+        dial.OnBytes(ref welcome, 0);
+
+        await Assert.That(dial.At).IsEqualTo(ClientDial.Stage.AwaitsStarted);
+        await Assert
+            .That(() => host.Offered?.ClientSecret.Seal())
+            .Throws<InvalidOperationException>();
+        await Assert
+            .That(() => host.Offered?.ServerSecret.Open(false))
+            .Throws<InvalidOperationException>();
     }
 
     [Test]

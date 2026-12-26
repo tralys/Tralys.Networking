@@ -187,6 +187,23 @@ public class LimitTests
 
     [Test]
     [DisplayName(
+        "RFC 9000 §8.2.3: a challenge is answered once, and zeros answer none though nothing else was asked"
+    )]
+    public async Task AnswersToNothing()
+    {
+        var book = new ChallengeBook(new SimRandom(5).Fill);
+        var asked = book.Add(default, true, 0);
+        var answers = new[] { 0, asked, asked }.Select(data =>
+            book.TryAnswer(data, out _, out _, out _)
+        );
+
+        await Assert
+            .That(answers)
+            .IsEquivalentTo([false, true, false], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [DisplayName(
         "RFC 9000 §14 and RFC 9001 §5.4.2: a datagram of a wrong size is dropped, and closes nothing"
     )]
     public async Task WrongSizes()
@@ -475,6 +492,25 @@ public class LimitTests
             .Count(one => one.Packet.IsProbe && one.Packet.IsEliciting);
 
         await Assert.That(probed).IsGreaterThanOrEqualTo(2);
+    }
+
+    [Test]
+    [DisplayName("RFC 9000 §13.3: a HANDSHAKE_DONE that is lost is sent again")]
+    public async Task AgreesAgain()
+    {
+        var (end, peer) = ScriptedPeer.With(new EndSetup(IsServer: true) { Dials = true });
+        end.Core.Open();
+        var first = peer.Read(0).Single(packet => packet.Has(FrameType.HandshakeDone)).Number;
+        var last = first;
+        for (var i = 1; i <= 4; i++)
+        {
+            end.Append(new byte[10]);
+            last = peer.Read(i * Ms).Last(packet => packet.IsEliciting).Number;
+        }
+        peer.Ack(40 * Ms, (first + 1, last));
+        var again = peer.Read(40 * Ms);
+
+        await Assert.That(again.Exists(packet => packet.Has(FrameType.HandshakeDone))).IsTrue();
     }
 
     [Test]

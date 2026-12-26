@@ -235,6 +235,17 @@ public class ClosingTests
     }
 
     [Test]
+    [DisplayName("C3: a goodbye on a path that has not answered yet is not answered")]
+    public async Task ClosedWhileAsking()
+    {
+        var (client, server) = ScriptedPeer.With(new EndSetup(IsServer: false) { Dials = true });
+        server.Send("1c 0a 00 00", 0);
+
+        await Assert.That(client.Core.IsOver).IsTrue();
+        await Assert.That(server.Read(0)).IsEmpty();
+    }
+
+    [Test]
     [DisplayName("C3: a closed session keeps its ids until it stops answering")]
     public async Task KeepsIds()
     {

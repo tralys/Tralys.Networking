@@ -32,6 +32,7 @@ public class ClientMoveTests
         var after = peer.Read(asked + (40 * Ms));
         peer.Ack(asked + (50 * Ms), (before, before));
         var isStillSilent = end.Core.IsSilent && !end.Core.Recovery.RoundTrip.IsMeasured;
+        var isConfirmed = end.Unconfirmed == 0;
         var useful = after.Last(packet => packet.IsEliciting);
         peer.Ack(asked + (90 * Ms), (useful.Number, useful.Number));
         end.Append(new byte[10]);
@@ -42,6 +43,7 @@ public class ClientMoveTests
         await Assert.That(end.Link.Gauges.Lost).IsEqualTo(0);
         await Assert.That(guess).IsEqualTo(40 * Ms);
         await Assert.That(isStillSilent).IsTrue();
+        await Assert.That(isConfirmed).IsTrue();
         await Assert
             .That(
                 after
@@ -85,6 +87,29 @@ public class ClientMoveTests
 
         await Assert.That(answer.Has(FrameType.Ping)).IsTrue();
         await Assert.That(answer.Size).IsEqualTo(ShortPacket.Datagram);
+    }
+
+    [Test]
+    [DisplayName(
+        "M5: acks of what went out before the network changed keep a client from giving up, though it stays silent"
+    )]
+    public async Task HeardOnlyFromBefore()
+    {
+        var before = new List<long>();
+        for (var i = 0; i <= 25; i++)
+        {
+            end.Append(new byte[10]);
+            before.Add(peer.Read(0).Single().Number);
+        }
+        end.Core.OnNetworkChanged(0);
+        for (var second = 1; second <= 25; second++)
+        {
+            peer.Run(second * Micros.Second);
+            peer.Ack(second * Micros.Second, (before[second], before[second]));
+        }
+
+        await Assert.That(end.Core.IsSilent).IsTrue();
+        await Assert.That(end.Core.IsOver).IsFalse();
     }
 
     [Test]

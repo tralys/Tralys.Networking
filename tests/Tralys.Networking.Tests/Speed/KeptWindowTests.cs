@@ -113,6 +113,20 @@ public class KeptWindowTests
 
     [Test]
     [DisplayName(
+        "§8.3: the kept window is 16 packets at least and 64 at most: $packets at $roundTrip ms"
+    )]
+    [Arguments(10, 16)]
+    [Arguments(1_000, 64)]
+    public async Task Bounds(int roundTrip, int packets)
+    {
+        kept.Reset(now);
+        Hear(new RoundTrip(), roundTrip * Ms);
+
+        await Assert.That(kept.Floor(now)).IsEqualTo(packets * ShortPacket.Datagram);
+    }
+
+    [Test]
+    [DisplayName(
         "§8.3: a loss counts towards a policer for a second, however few packets followed"
     )]
     public async Task Forgets()

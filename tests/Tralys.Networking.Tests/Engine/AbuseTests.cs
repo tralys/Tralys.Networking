@@ -237,6 +237,36 @@ public class AbuseTests
 
     [Test]
     [DisplayName(
+        "H3: what we look through for losses counts, though each ack names a single packet"
+    )]
+    public async Task HiddenLosses()
+    {
+        const long roundTrip = 2 * Micros.Second;
+        server.Append(new byte[10]);
+        var first = peer.Read(0)[^1].Number;
+        peer.Ack(roundTrip, (first, first));
+        for (var i = 0; i < 5; i++)
+            server.Append(new byte[1_100]);
+        var last = peer.Read(roundTrip)[^1].Number;
+        peer.Ack(2 * roundTrip, (last, last));
+        var answers = 0;
+        for (var i = 0; i < 4_000; i++)
+        {
+            peer.Send([FrameType.Ping], 2 * roundTrip);
+            peer.Send([FrameType.Ping], 2 * roundTrip);
+            foreach (var packet in peer.Read(2 * roundTrip))
+            {
+                answers++;
+                peer.Ack(2 * roundTrip, (packet.Number, packet.Number));
+            }
+        }
+
+        await Assert.That(server.Core.ClosedWith).IsNull();
+        await Assert.That(answers).IsBetween(1_000, 2_000);
+    }
+
+    [Test]
+    [DisplayName(
         "H3: messages a slow loop takes one at a time cost as much as the same ones taken together"
     )]
     public async Task FewAtATime()

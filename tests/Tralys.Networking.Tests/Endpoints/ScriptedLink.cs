@@ -18,6 +18,9 @@ sealed class ScriptedLink : ILinkTransport
     public bool TakesBytes { get; set; } = true;
     public bool TalksWithoutEnd { get; set; }
     public int Reads { get; private set; }
+
+    // Where the last read was asked to put what comes.
+    public ReadOnlyMemory<byte> ReadsInto { get; private set; }
     public bool IsLetGo { get; private set; }
 
     // What it was given to write, where the server keeps it, and what that held then.
@@ -50,6 +53,7 @@ sealed class ScriptedLink : ILinkTransport
     public async ValueTask<int> ReadAsync(Memory<byte> target, bool isAside)
     {
         Reads++;
+        ReadsInto = target;
         if (TalksWithoutEnd)
         {
             target.Span[0] = 1;
