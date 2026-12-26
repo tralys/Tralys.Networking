@@ -31,8 +31,8 @@ public class TlsTests
         var far = await listener.AcceptAsync();
         far.NoDelay = true;
         var (nearTls, farTls) = (
-            new TlsStream(new NetworkStream(near), TimeProvider.System),
-            new TlsStream(new NetworkStream(far), TimeProvider.System)
+            new TlsStream(new NetworkStream(near), TimeProvider.System, InPlace.Dialled),
+            new TlsStream(new NetworkStream(far), TimeProvider.System, InPlace.ServedTls)
         );
         var both = new[]
         {

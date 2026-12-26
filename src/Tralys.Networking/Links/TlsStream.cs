@@ -8,8 +8,8 @@ internal sealed class TlsStream : SslStream
 {
     readonly Turns turns;
 
-    public TlsStream(Stream inner, TimeProvider time)
-        : this(new Turns(inner, time)) { }
+    public TlsStream(Stream inner, TimeProvider time, InPlace allowed)
+        : this(new Turns(inner, time, allowed)) { }
 
     TlsStream(Turns turns)
         : base(turns) => this.turns = turns;
@@ -52,7 +52,8 @@ internal sealed class TlsStream : SslStream
         await sending.ConfigureAwait(false);
     }
 
-    sealed class Turns(Stream inner, TimeProvider time) : PacedStream(inner, time, MostInPlaceOfTls)
+    sealed class Turns(Stream inner, TimeProvider time, InPlace allowed)
+        : PacedStream(inner, time, allowed)
     {
         readonly SemaphoreSlim turn = new(1);
 

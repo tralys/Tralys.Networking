@@ -9,11 +9,9 @@ sealed class WebSocketTransport(WebSocket socket, PacedStream? below) : ILinkTra
     // An empty fragment moves nothing on, so nobody may send them without end.
     const int MostEmpty = 64;
 
-    const int MostInPlace = 1_024;
-
     public static WebSocketTransport Serve(Stream opened, TimeProvider time)
     {
-        var below = new PacedStream(opened, time, MostInPlace);
+        var below = new PacedStream(opened, time, InPlace.ServedWebSocket);
         var socket = WebSocket.CreateFromStream(
             below,
             // Its own keep-alive can stop our reads. The engine pings.

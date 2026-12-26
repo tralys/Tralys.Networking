@@ -143,6 +143,26 @@ public class KeptWindowTests
 
     [Test]
     [DisplayName(
+        "§8.3: a policer that drops a trial is waited for anew, though the last wait has run out meanwhile"
+    )]
+    public async Task PolicedWhileTrying()
+    {
+        Lose(10, 90 * Ms);
+        while (kept.Floor(now + (50 * Ms)) == 0)
+            now += 50 * Ms;
+        var isTried = kept.TryFaster(12_000, now);
+        var sent = Enumerable.Range(0, 32).Select(_ => Packet()).ToList();
+        sent.ForEach(_ => kept.OnSent(now));
+        now += RoundTripTime;
+        sent[..16].ForEach(packet => kept.OnLost([packet], now));
+
+        await Assert.That(isTried).IsTrue();
+        await Assert.That(kept.IsTrying).IsFalse();
+        await Assert.That(kept.Floor(now)).IsEqualTo(0);
+    }
+
+    [Test]
+    [DisplayName(
         "§8.3: a link shown to lose packets at any speed counts as another once it has lost few for 30 s, or the session has moved: $moves"
     )]
     [Arguments(true)]

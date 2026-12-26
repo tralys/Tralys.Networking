@@ -145,7 +145,7 @@ internal sealed class KeptWindow
             trial.Fail(smoothed, now);
         else
             trial.Stop();
-        if (isPoliced && lossyUpTo > 0)
+        if (isPoliced)
         {
             lossyUpTo = 0;
             Pause(ref Newest);

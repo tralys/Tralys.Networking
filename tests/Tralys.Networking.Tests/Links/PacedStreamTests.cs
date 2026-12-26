@@ -97,12 +97,14 @@ public class PacedStreamTests
 
         public Task Next() => asked.WaitAsync();
 
+        public void Pass(TimeSpan time) => Interlocked.Add(ref at, time.Ticks);
+
         public void Dispose() => asked.Dispose();
 
         public void Pass()
         {
             var (callback, state, wait) = last;
-            Interlocked.Add(ref at, wait.Ticks);
+            Pass(wait);
             callback(state);
         }
 
@@ -190,13 +192,15 @@ public class PacedStreamTests
     [DisplayName(
         "H3, H4: $what on a TLS link are read at once by the thread that asks: $isInPlace, and held back where they bring little: $isHeldBack"
     )]
-    [Arguments("five hundred records of 1,000 bytes", 500, 1_000, false, true, false)]
-    [Arguments("a stranger's", 500, 1_000, true, false, false)]
-    [Arguments("three thousand records of one byte", 3_000, 1, false, false, true)]
+    [Arguments("five hundred records of 1,000 bytes", 500, 1_000, 0, false, true, false)]
+    [Arguments("a stranger's", 500, 1_000, 0, true, false, false)]
+    [Arguments("three thousand records of one byte", 3_000, 1, 0, false, false, true)]
+    [Arguments("three thousand a second, dialled,", 3_000, 1_000, 3_000, false, true, false)]
     public async Task Records(
         string what,
         int records,
         int each,
+        int perSecond,
         bool isStranger,
         bool isInPlace,
         bool isHeldBack
@@ -224,7 +228,10 @@ public class PacedStreamTests
             new Scripted(new NetworkStream(near)),
             new Scripted(new NetworkStream(far))
         );
-        var (nearTls, farTls) = (new TlsStream(nearBelow, time), new TlsStream(farBelow, time));
+        var (nearTls, farTls) = (
+            new TlsStream(nearBelow, time, InPlace.Dialled),
+            new TlsStream(farBelow, time, perSecond > 0 ? InPlace.Dialled : InPlace.ServedTls)
+        );
         await Task.WhenAll(
             nearTls.AuthenticateAsClientAsync(TlsSettings.ForClient("localhost", [])),
             farTls.AuthenticateAsServerAsync(
@@ -247,7 +254,12 @@ public class PacedStreamTests
             reads++;
             inPlace += reading.IsCompleted ? 1 : 0;
             await Task.WhenAny(reading, waits);
-            got += reading.IsCompletedSuccessfully ? await reading : 0;
+            if (!reading.IsCompletedSuccessfully)
+                continue;
+            var length = await reading;
+            got += length;
+            if (perSecond > 0)
+                time.Pass(TimeSpan.FromSeconds((double)length / each / perSecond));
         }
 
         await Assert.That(got < size).IsEqualTo(isHeldBack);

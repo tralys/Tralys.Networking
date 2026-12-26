@@ -2,15 +2,25 @@ using System.Runtime.CompilerServices;
 
 namespace Tralys.Networking.Links;
 
-// A peer may send framing without end, with or without payload between, and whatever unpacks it goes on reading for as long.
-internal class PacedStream(Stream inner, TimeProvider time, int mostInPlace) : LinkedStream(inner)
+// How much framing the thread that asks for bytes unpacks itself: so much at once, and so much a second.
+internal readonly record struct InPlace(int Most, int PerSecond)
 {
     // Where TLS lies above: a whole record of it, which is no payload until its last byte is there.
-    public const int MostInPlaceOfTls = 17 * 1_024;
+    const int Record = 17 * 1_024;
 
+    public static readonly InPlace ServedTls = new(Record, 16 * 1_024);
+    public static readonly InPlace ServedWebSocket = new(1_024, 16 * 1_024);
+
+    // Whoever dialled holds nobody else up, and may ask only once a frame.
+    public static readonly InPlace Dialled = new(Record, 128 * 1_024);
+}
+
+// A peer may send framing without end, with or without payload between, and whatever unpacks it goes on reading for as long.
+internal class PacedStream(Stream inner, TimeProvider time, InPlace allowed) : LinkedStream(inner)
+{
     const int MostAtOnce = 32 * 1_024;
 
-    Framing inPlace = new(16 * 1_024, time);
+    Framing inPlace = new(allowed.PerSecond, time);
     Framing atOnce = new(128 * 1_024, time);
 
     // Then it is unpacked beside the thread that asks. Any other read has to end there, or whoever asks once a frame gets one a frame.
@@ -32,7 +42,7 @@ internal class PacedStream(Stream inner, TimeProvider time, int mostInPlace) : L
     )
     {
         // Judged here alone: whoever asks for more has unpacked what came before, and until then payload would pass for framing.
-        BringsMuchFraming = inPlace.IsOver(mostInPlace);
+        BringsMuchFraming = inPlace.IsOver(allowed.Most);
         var reading = BringsMuchFraming
             ? ReadAsideAsync(buffer, cancellationToken)
             : Inner.ReadAsync(buffer, cancellationToken);

@@ -33,7 +33,11 @@ internal static class Dialler
     )
     {
         var (socket, address, otherFamily) = await reach(server, stop).ConfigureAwait(false);
-        var stream = new TlsStream(new NetworkStream(socket, ownsSocket: true), time);
+        var stream = new TlsStream(
+            new NetworkStream(socket, ownsSocket: true),
+            time,
+            InPlace.Dialled
+        );
         try
         {
             await stream.AuthenticateAsClientAsync(tls, stop).ConfigureAwait(false);
