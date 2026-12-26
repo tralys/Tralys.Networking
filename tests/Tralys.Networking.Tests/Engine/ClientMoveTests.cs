@@ -18,7 +18,7 @@ public class ClientMoveTests
 
     [Test]
     [DisplayName(
-        "M1, M2, M8: a client that wins a path stays silent until something sent there is acknowledged, and fills its packets until one arrives"
+        "M1, M2, M8: a client that wins a path stays silent until something sent there is acknowledged, and fills its packets until one arrives. What it left behind never counts as lost"
     )]
     public async Task Moves()
     {
@@ -36,8 +36,10 @@ public class ClientMoveTests
         peer.Ack(asked + (90 * Ms), (useful.Number, useful.Number));
         end.Append(new byte[10]);
         var settled = peer.Read(asked + (100 * Ms)).Last(packet => packet.Stream is not null);
+        end.Core.WriteGauges();
 
         await Assert.That(isMoved).IsTrue();
+        await Assert.That(end.Link.Gauges.Lost).IsEqualTo(0);
         await Assert.That(guess).IsEqualTo(40 * Ms);
         await Assert.That(isStillSilent).IsTrue();
         await Assert

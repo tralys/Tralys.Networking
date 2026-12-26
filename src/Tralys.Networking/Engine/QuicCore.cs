@@ -152,7 +152,7 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
             Link.Link.Gauges.Set(
                 recovery.RoundTrip.Known,
                 recovery.NextNumber,
-                recovery.Lost,
+                recovery.Lost - recovery.WronglyLost,
                 isUdp: true
             );
     }

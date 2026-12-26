@@ -355,4 +355,53 @@ public class CubicTests
         await Assert.That(held).IsEqualTo(40_000);
         await Assert.That(kept.Window).IsEqualTo(2 * Datagram);
     }
+
+    [Test]
+    [DisplayName(
+        "§8.3: 32 packets go at twice the speed to see whether a policer drops them: $isPoliced. What follows them waits for the answer at the old one"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Tries(bool isPoliced)
+    {
+        var tries = new Cubic();
+        for (var i = 0; i < 40; i++)
+            Settle(isLost: false);
+        long before;
+        do
+        {
+            before = tries.Window;
+            Settle(isLost: true);
+        } while (tries.Window <= before);
+        var tried = tries.Window;
+        var sent = new List<SettledPacket>();
+        for (var i = 0; i < 32; i++)
+        {
+            sent.Add(Packet());
+            tries.OnSent(Datagram, 100_000, now);
+        }
+        var meanwhile = tries.Window;
+        Pass(RoundTripTime);
+        foreach (var packet in sent)
+            if (isPoliced)
+                tries.OnLost([packet], false, now);
+            else
+                tries.OnAcknowledged([packet], roundTrip, true, now);
+
+        await Assert.That(tried).IsEqualTo(2 * before);
+        await Assert.That(meanwhile).IsEqualTo(before);
+        await Assert.That(tries.Window).IsEqualTo(isPoliced ? before : tried);
+
+        void Settle(bool isLost)
+        {
+            Pass(RoundTripTime);
+            roundTrip.TryAdd(0, RoundTripTime, 0, now);
+            tries.OnSent(Datagram, 100_000, now);
+            tries.OnHeldBack(now);
+            if (isLost)
+                tries.OnLost([Packet()], false, now);
+            else
+                tries.OnAcknowledged([Packet()], roundTrip, true, now);
+        }
+    }
 }

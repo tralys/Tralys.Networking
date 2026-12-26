@@ -34,7 +34,7 @@ abstract class KeptWindow
             Enter(order, 0, lostAt: null);
     }
 
-    public void OnAck(ReadOnlySpan<Settled> acked)
+    public virtual void OnAck(ReadOnlySpan<Settled> acked, long now)
     {
         if (CountsOnlySettled)
             foreach (var packet in acked)
@@ -97,15 +97,22 @@ abstract class KeptWindow
     }
 
     // How many of the last 100 sent after `since` and not after `until` were lost, leaving out the stretch of this length that lost most.
-    protected int LostOutside(long stretch, long since, long until)
+    protected int LostOutside(long stretch, long since, long until, out int sent)
     {
+        sent = History;
         if (stretch == 0)
             return LostOfLast;
+        sent = 0;
         Span<long> times = stackalloc long[History];
         var count = 0;
         foreach (var (_, sentAt, lost, _) in recent)
-            if (lost && sentAt > since && sentAt <= until)
+        {
+            if (sentAt <= since || sentAt > until)
+                continue;
+            sent++;
+            if (lost)
                 times[count++] = sentAt;
+        }
         times = times[..count];
         times.Sort();
         var worst = 0;
@@ -121,6 +128,14 @@ abstract class KeptWindow
     public abstract void OnRoundTrip(long sample, long smoothed, long now);
 
     public abstract long Floor(long now);
+
+    public virtual bool IsTrying => false;
+
+    // Asked at a loss, while the window holds the sender back.
+    public virtual bool TryFaster(double window, long now) => false;
+
+    // True once all that a trial takes is under way.
+    public virtual bool HasSentTrial(long now) => false;
 
     protected long FloorFor(long lowest) =>
         Math.Min(Most, Math.Max(Least, BytesPerSecond * lowest / Clock.Second));

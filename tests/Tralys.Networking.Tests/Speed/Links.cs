@@ -23,6 +23,30 @@ sealed class QueuedLink(long bytesPerSecond, long buffer) : ILink
     }
 }
 
+// A router that keeps its queue short: the longer packets wait there, the more of them it drops, at random.
+sealed class EarlyDroppingLink(long bytesPerSecond, long target, SimRandom rng) : ILink
+{
+    const int Overhead = 28;
+    const long Every = 15 * Micros.Millisecond;
+    long freeAt;
+    long judgedAt;
+    double share;
+
+    public long? Pass(int bytes, long now)
+    {
+        var waits = Math.Max(0, freeAt - now);
+        if (now - judgedAt > Every)
+        {
+            var step = 0.02 * (waits - target) / target * Math.Max(share, 0.05);
+            (share, judgedAt) = (Math.Clamp(share + step, 0, 0.5), now);
+        }
+        if (rng.Below(10_000) < share * 10_000)
+            return null;
+        freeAt = Math.Max(freeAt, now) + ((bytes + Overhead) * Micros.Second / bytesPerSecond);
+        return freeAt;
+    }
+}
+
 sealed class PolicedLink(long bytesPerSecond, long depth) : ILink
 {
     const int Overhead = 28;

@@ -85,7 +85,7 @@ public readonly record struct LinkStats
     /// <summary>Packets sent over UDP.</summary>
     public long PacketsSent { get; init; }
 
-    /// <summary>How many of them were judged lost.</summary>
+    /// <summary>How many of them count as lost. One that turns up late no longer does.</summary>
     public long PacketsLost { get; init; }
 
     /// <summary>Whether it runs over UDP rather than the link it logged in on.</summary>

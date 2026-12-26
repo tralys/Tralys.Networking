@@ -36,7 +36,7 @@ public class KeptWindowTests
         for (var i = 0; i < count; i++)
         {
             now += every;
-            kept.OnAcknowledged([Packet()]);
+            kept.OnAcknowledged([Packet()], now);
         }
     }
 
@@ -139,5 +139,48 @@ public class KeptWindowTests
 
         await Assert.That(floors[..8].TrueForAll(floor => floor == 0)).IsTrue();
         await Assert.That(floors[^1]).IsEqualTo(64 * ShortPacket.Datagram);
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a link shown to lose packets at any speed counts as another once it has lost few for 30 s, or the session has moved: $moves"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task LossyNoMore(bool moves)
+    {
+        LoseTenth();
+        LoseTenth();
+        Lose(1, Ms);
+        var isTried = kept.TryFaster(12_000, now);
+        for (var i = 0; i < 32; i++)
+            kept.OnSent(now);
+        Acknowledge(32, every: 0);
+        LoseTenth();
+        var lossy = kept.Floor(now);
+        if (moves)
+        {
+            kept.Reset(now);
+            Hear(new RoundTrip(), RoundTripTime);
+        }
+        else
+        {
+            Acknowledge(100, 400 * Ms);
+            Lose(1, Ms);
+        }
+        LoseTenth();
+
+        await Assert.That(isTried).IsTrue();
+        await Assert.That(lossy).IsEqualTo(24_000);
+        await Assert.That(kept.Floor(now)).IsEqualTo(0);
+
+        void LoseTenth()
+        {
+            for (var i = 0; i < 9; i++)
+            {
+                Acknowledge(9, 12 * Ms);
+                Lose(1, 12 * Ms);
+            }
+        }
     }
 }

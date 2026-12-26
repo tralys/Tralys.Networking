@@ -30,6 +30,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
     long filledAt = -Micros.Never;
     long cutAt = -1;
     long collapsedAt = -1;
+    double beforeTrial;
 
     // What RFC 9438 §4.9.2 has a false cut give back.
     readonly record struct Before(
@@ -77,6 +78,8 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
     public override void OnSent(int size, long inFlight, long now)
     {
         base.OnSent(size, inFlight, now);
+        if (kept?.OnSent(now) == true)
+            window = Math.Min(window, beforeTrial);
         if (inFlight == size)
             SkipIdle(now);
     }
@@ -94,10 +97,13 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
     )
     {
         roundTrip = measured;
-        kept?.OnAcknowledged(packets);
+        var wasTrying = IsOnTrial;
+        kept?.OnAcknowledged(packets, now);
         if (isSampled)
             kept?.OnRoundTrip(measured, now);
-        if (now - filledAt > roundTrip.Smoothed + RoundTrip.MaxAckDelay || !HoldsBack)
+        if (wasTrying && !IsOnTrial)
+            EndTrial(now);
+        if (IsOnTrial || !IsHeldBack(now) || !HoldsBack)
         {
             SkipIdle(now);
             return;
@@ -116,9 +122,12 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
 
     public override void OnLost(ReadOnlySpan<SettledPacket> packets, bool isPersistent, long now)
     {
+        var wasTrying = IsOnTrial;
         kept?.OnLost(packets, now);
         // Found late, it neither cuts again nor lets an undo bring back the window from before.
         if (packets[^1].SentAt <= collapsedAt)
+            return;
+        if (!isPersistent && GoesOnTrial(wasTrying, now))
             return;
         if (packets[^1].SentAt > cutAt)
         {
@@ -150,6 +159,36 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         peak = beforeCut = 0;
         cutAt = growingSince = -1;
         collapsedAt = now;
+    }
+
+    bool IsOnTrial => kept is { IsTrying: true };
+
+    bool IsHeldBack(long now) => now - filledAt <= roundTrip.Smoothed + RoundTrip.MaxAckDelay;
+
+    // What a trial loses is what it asks about, and cuts nothing until it has ended.
+    bool GoesOnTrial(bool wasTrying, long now)
+    {
+        if (IsOnTrial)
+            return true;
+        if (wasTrying)
+            EndTrial(now);
+        else if (IsHeldBack(now) && kept?.TryFaster(window, now) == true)
+        {
+            beforeTrial = window;
+            window *= 2;
+            cutAt = now;
+            growingSince = -1;
+            stillLost = 0;
+            return true;
+        }
+        return false;
+    }
+
+    void EndTrial(long now)
+    {
+        window = Math.Max(Math.Min(window, beforeTrial), kept?.Floor(now) ?? 0);
+        threshold = window;
+        growingSince = -1;
     }
 
     // Once every packet the last cut was for has turned up, the cut was for nothing.

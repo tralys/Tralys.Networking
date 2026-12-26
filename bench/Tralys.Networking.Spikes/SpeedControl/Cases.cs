@@ -26,6 +26,21 @@ sealed record BurstCase(long RoundTrip, double Loss, long Jitter, int Seconds = 
     }
 }
 
+// Lost packets have nothing to do with how many are sent.
+sealed record LossyCase(long RoundTrip, double Loss, long Load) : ICase<List<long>>
+{
+    const long Ends = 40 * Clock.Second;
+    public long Until => Ends + (6 * Clock.Second);
+
+    public Func<List<long>> Place(INetwork network, Candidate candidate, ulong seed)
+    {
+        var load = new CrowdLoad(Load, Load, 0, 0, Ends);
+        var lane = new Lane(candidate.Create(), load, seed, 1 << 23, 0);
+        network.Add(lane, new Path(RoundTrip, Loss), null, seed + 1_000_003);
+        return () => lane.Waits(5 * Clock.Second, Ends, Until);
+    }
+}
+
 sealed record FadeCase(long RoundTrip, long Fade, double Loss) : ICase<List<long>>
 {
     const long At = 10 * Clock.Second;

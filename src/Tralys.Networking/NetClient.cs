@@ -77,12 +77,12 @@ public sealed class NetClient : IDisposable
     /// <summary>Tells the client that some address of the device, or a route, has come or gone, which may have nothing to do with its connections. Each asks whether what it sends still leaves from the same address, and unless it is silent goes on undisturbed when it does. Any thread.</summary>
     public void OnAddressesChanged() => worker.OnNetworkChanged(NetworkReport.SomeAddress);
 
-    /// <summary>Serves the connections. Never waits. Call it every frame, or on a thread of its own with <see cref="Park"/> in between.</summary>
+    /// <summary>Serves the connections. Never waits. An application that may stall for seconds, as a game that loads, needs a thread of its own for this, with <see cref="Park"/> in between: a client that is not pumped answers nobody, and its server lets go of it after <see cref="NetTiming.ServerSilence"/>. Any other may call it every frame.</summary>
     /// <returns>True when anything moved, so that it should be called again at once.</returns>
     /// <exception cref="InvalidOperationException">Another thread is pumping or parking this client.</exception>
     public bool Pump() => worker.Pump();
 
-    /// <summary>Blocks the pumping thread until <see cref="Pump"/> may have something to do. Once <see cref="IsDisposed"/> it never will, and this returns within 50 ms.</summary>
+    /// <summary>Blocks the pumping thread until <see cref="Pump"/> may have something to do. Not for the thread that draws frames. Once <see cref="IsDisposed"/> it never will, and this returns within 50 ms.</summary>
     /// <param name="atMost">How long, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
     /// <exception cref="InvalidOperationException">Another thread is pumping or parking this client.</exception>
     public void Park(TimeSpan atMost) => worker.Park(atMost);

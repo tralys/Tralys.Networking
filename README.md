@@ -105,7 +105,16 @@ while (!client.IsDrained)
 }
 ```
 
-In a game, call `Flush`, `Pump` and `TryReceive` every frame and leave out `Park`.
+In a game, call `Flush` and `TryReceive` every frame, and leave out `Park` there. `Pump` can go into the frame too, but only where no frame ever takes seconds: a client that is not pumped answers nobody, and after about 15 seconds its server lets it go. A game that may stall for that long, as when it loads, gives `Pump` a thread of its own:
+
+```csharp
+new Thread(() =>
+{
+    while (!isQuitting) // set it before the client is disposed
+        if (!client.Pump())
+            client.Park(TimeSpan.FromMilliseconds(50));
+}) { IsBackground = true }.Start();
+```
 
 - `Append` copies the message into a queue and never waits. A connection whose queue overflows, at 2 MiB unless set, is closed with `DownCause.Overflow`.
 - `Admit` says that the application knows the client. Until then it may send messages of up to 8 KiB, then 64 KiB, and a full server may drop it for a newcomer. A real server reads a login ticket from the first message before it admits. The client cannot tell when that was, so it sends nothing larger until the server has answered.
@@ -120,7 +129,7 @@ The library starts none, though logins run on .NET's thread pool. The applicatio
 |---|---|
 | The loop, one | `TryReceive`, `Park`, `Flush`, `BeginDrain`, `Connect`, and everything on `Connection` |
 | One for each of `Workers` at a server | `PumpWorker` and `ParkWorker` with its own number |
-| At a client, the loop or one other | `Pump` and `Park` |
+| At a client, one of its own, or the loop if that never stalls for seconds | `Pump` and `Park` |
 | Any | `Connection.Close`, `IsOpen` and `Stats`, `NetServer.Stats`, `NetClient.OnNetworkChanged` and `OnAddressesChanged`, and `IsDisposed` and `Dispose` on both |
 
 The first thread to use the loop keeps it, and any other gets an `InvalidOperationException`. So does a second thread that pumps or parks a worker, or a client, while the first is inside. Where one thread receives and another appends, each holds `using (server.TakeLoop())` meanwhile. The callbacks in the options may come on any thread, and must not wait.

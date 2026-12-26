@@ -114,6 +114,9 @@ internal sealed class LossRecovery(
         AckOnly,
         InFlight,
         Lost,
+
+        // Under way as the path changed, and its data sent again at once. Nobody has judged it lost.
+        Left,
         Probing,
     }
 
@@ -142,6 +145,8 @@ internal sealed class LossRecovery(
 
     // How many remembered packets acks have made us look at.
     public long Walked { get; private set; }
+
+    // Those of the lost that arrived after all.
     public long WronglyLost { get; private set; }
 
     public bool HasFullSizeArrived { get; private set; } = true;
@@ -258,7 +263,7 @@ internal sealed class LossRecovery(
             ref var record = ref At(number);
             if (record.State != PacketState.InFlight)
                 continue;
-            record.State = PacketState.Lost;
+            record.State = PacketState.Left;
             record.LostAt = now;
             Land(record);
             outcomes.OnLost(record.Content);
@@ -414,7 +419,8 @@ internal sealed class LossRecovery(
             var isNeeded = record.State switch
             {
                 PacketState.InFlight => true,
-                PacketState.Lost => now - record.LostAt <= keep && NextNumber - oldest < LostKept,
+                PacketState.Lost or PacketState.Left => now - record.LostAt <= keep
+                    && NextNumber - oldest < LostKept,
                 PacketState.Skipped => oldest > LargestAcknowledged
                     && NextNumber - oldest < SkippedKept,
                 PacketState.AckOnly or PacketState.Probing => oldest > LargestAcknowledged

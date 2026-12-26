@@ -12,7 +12,7 @@ sealed record Candidate(string Name, Func<Controller> Create)
 
     public static Candidate None { get; } = new("none", () => new Unlimited());
 
-    public static Candidate Chosen { get; } = Kept("chosen", () => Rule());
+    public static Candidate Chosen { get; } = Kept("chosen", () => new LossAware());
 
     public static Candidate SixOfHundred { get; } =
         Kept("6 of 100", () => First(lost: 6, fade: 0, trips: 0, found: false, settled: false));
@@ -25,6 +25,8 @@ sealed record Candidate(string Name, Func<Controller> Create)
         SixOfHundred,
         Kept("deaf", () => First(trips: 0, found: false, settled: false)),
         Kept("50 trips", () => First()),
+        Kept("no trial", () => Rule()),
+        Kept("12 lost", () => Rule(lost: 12)),
         Chosen,
         None,
     ];
@@ -32,7 +34,7 @@ sealed record Candidate(string Name, Func<Controller> Create)
     public static Candidate[] Sweep { get; } =
     [
         Plain,
-        Chosen,
+        Kept("no trial", () => Rule()),
         Kept("3 lost", () => Rule(lost: 3)),
         Kept("4 lost", () => Rule(lost: 4)),
         Kept("6 lost", () => Rule(lost: 6)),

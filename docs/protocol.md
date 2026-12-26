@@ -16,7 +16,7 @@ The carrier is chosen once, at the start, and never changes.
 
 Every MUST of these standards that applies is met, with five departures:
 
-1. the window kept through a loss (§8.3);
+1. the window kept, and at times doubled for a moment, through a loss (§8.3);
 2. how often a client asks a new path whether it works (M2);
 3. the PING that leaves though the window is full (M1);
 4. the small acks a client goes on sending on a path that no longer carries its full packets (M8);
@@ -29,9 +29,10 @@ Rules named S, M, T, C and H are ours, and cover what the standards leave open.
 TLS over TCP hands both ends their UDP keys, because .NET cannot run QUIC's own handshake in managed code and a TCP link is needed anyway where UDP is blocked. In exchange:
 
 - Public QUIC test suites cannot run against us. Independent implementations, one started with our keys and one for §9, take their place.
-- There is no stateless reset. Clients of a server process that dies wait out the 20 s of M5.
 - A login takes four round trips after those of TCP and TLS.
 - The keys pass through application memory (§3.3).
+
+That there is no stateless reset is a choice of its own. A server that has restarted could tell its old clients so only with a key that outlives the process, for the application to keep, and with a token in Welcome for each id. Without that, clients of a server process that dies wait out the 20 s of M5.
 
 ## 2. Terms
 
@@ -230,11 +231,19 @@ CUBIC (RFC 9438) in bytes. It starts at 10 packets and never goes below 2. It is
 while both of these hold:
 
 1. **No queue shows.** The lowest round trip of the last two round trips is above the lowest of the last 10 s by no more than the larger of 10% + 5 ms and 4 × *variation*. Samples here have the peer's reported ack delay taken off. *Variation* is the moving average, weight 1/16, of the difference between neighbouring samples. A queue lifts all samples together; varying delay makes neighbours differ.
-2. **No policer shows.** A policer shows when a loss leaves more than 5 of the last 100 packets lost, counting only those sent in the second before it and not the 100 ms that lost most: a policer keeps dropping, a short fade does it once. The window is then not kept for 75 round trips, at least 3 s, from the last such loss. A packet declared lost and acknowledged after all counts as arrived, and ends a wait that would not have begun without it, or packets out of order would pass for a policer.
+2. **No policer shows.** A policer shows when a loss leaves more than 5 of the last 100 packets lost, counting only those sent in the second before it and not the 100 ms that lost most: a policer keeps dropping, a short fade does it once. The window is then not kept for 75 round trips, at least 3 s, from the last such loss, unless a trial shows a lossy link. A packet declared lost and acknowledged after all counts as arrived, and ends a wait that would not have begun without it, or packets out of order would pass for a policer.
 
-It never raises the window, and persistent congestion ignores it. A cut is undone when every packet it was made for turns out to have arrived (RFC 9438 §4.9).
+**A lossy link** loses packets whatever the speed, and would pass for a policer. The difference is what comes of going faster, so while the window is not kept, the sender tries it:
 
-RFC 9002 §7 allows another controller that meets RFC 8085 §3.1. Measured once on 12 links, it took 1.0 to 1.2 times the share of one competing CUBIC flow, and up to 1.5 times where the delay varied by 0-30 ms each way. **Where a router counts its buffer in bytes, not packets, it took up to 2.1 times** at a round trip of 40 ms and up to 1.7 times at 60 and 100 ms, partly because its 1,200 bytes find room where 1,500 do not. On links that drop the excess it lost at most 2.2 times what CUBIC loses. [conformance.md](conformance.md#rfc-9002) names the bounds the tests hold it to.
+- A trial begins at a loss, once the window holds the sender back, no queue shows, and 1 s or 5 round trips have gone by since the first loss that showed a policer. At least 2 packets and 1 in 80 have to be lost of those sent meanwhile: a policer that a slower sender keeps under drops next to nothing.
+- 32 packets go with the window doubled. Those after them wait for the outcome with the window from before. Nothing a trial loses cuts the window until it has ended.
+- The link is lossy when at most 3 packets are lost beyond 1.5 times the share lost since that first loss, or beyond 15% if that is less, and no queue shows. A policer drops about half. After a trial that fails the wait for the next one starts over at twice the length, up to 64 times. One in which fewer than 16 packets left within 1 s and a round trip says nothing.
+- On a lossy link the window is kept again, not below max(10 packets, 300,000 B/s × lowest round trip), at most 64 packets and at most what a trial has passed with. While that is less, the next loss begins another trial, and so does the first after 10 s. The 10% are left out of what may show a queue, and 1.5 times the lost share, 15% at most, are added to the 5 packets that show a policer.
+- That ends when a trial loses too many or a policer shows, which counts as a trial that failed, when the session moves, or once no more than 5 of the last 100 packets have been lost for 30 s.
+
+But for a trial and its outcome, the kept window never raises the window. Persistent congestion ignores all of this. A cut is undone when every packet it was made for turns out to have arrived (RFC 9438 §4.9).
+
+RFC 9002 §7 allows another controller that meets RFC 8085 §3.1. Measured once on 12 links, it took 1.0 to 1.2 times the share of one competing CUBIC flow, and up to 1.5 times where the delay varied by 0-30 ms each way. **Where a router counts its buffer in bytes, not packets, it took up to 2.1 times** at a round trip of 40 ms and up to 1.7 times at 60 and 100 ms, partly because its 1,200 bytes find room where 1,500 do not. On links that drop the excess it lost at most 2.6 times what CUBIC loses in the first half minute, when most trials fall, and later about as many as without them. **Where a router drops early to keep its queue short, it took up to 2.5 times** the share of a CUBIC flow, on a link of 250 KB/s: losses that other traffic causes there pass for the link's own. [conformance.md](conformance.md#rfc-9002) names the bounds the tests hold it to.
 
 ## 9. TLS and WebSocket
 

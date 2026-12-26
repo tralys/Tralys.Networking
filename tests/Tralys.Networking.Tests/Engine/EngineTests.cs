@@ -381,7 +381,7 @@ public class EngineTests
 
     [Test]
     [DisplayName(
-        "RFC 9002 §6.1: a packet is lost once three later ones are acknowledged, or 9/8 of a round trip after it was sent"
+        "RFC 9002 §6.1: a packet is lost once three later ones are acknowledged, or 9/8 of a round trip after it was sent, and counts as lost until it turns up"
     )]
     public async Task LossThresholds()
     {
@@ -399,7 +399,7 @@ public class EngineTests
         end.Core.OnDeadline(deadline);
         var afterDelay = end.Core.Recovery.Lost;
         peer.Ack(deadline, (sent[0], sent[0]));
-        var wrongly = end.Core.Recovery.WronglyLost;
+        end.Core.WriteGauges();
 
         await Assert.That(afterThree).IsEqualTo(1);
         await Assert
@@ -407,7 +407,7 @@ public class EngineTests
             .IsEquivalentTo([0L], CollectionOrdering.Matching);
         await Assert.That(deadline).IsEqualTo(90 * Ms);
         await Assert.That(afterDelay).IsEqualTo(3);
-        await Assert.That(wrongly).IsEqualTo(1);
+        await Assert.That(end.Link.Gauges.Lost).IsEqualTo(2);
     }
 
     [Test]

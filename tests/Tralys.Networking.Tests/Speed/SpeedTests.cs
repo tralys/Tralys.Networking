@@ -138,6 +138,7 @@ public class SpeedTests
     [Arguments(250, 100, 3, 80)]
     [Arguments(125, 100, 1, 154)]
     [Arguments(125, 300, 1, 154)]
+    [Arguments(32, 100, 1, 64)]
     public async Task Policed(int rate, int roundTrip, int players, int load)
     {
         var plain = Lost(Tcp);
@@ -169,6 +170,39 @@ public class SpeedTests
                     }
                 )
                 .Average();
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a link that loses $loss% at any speed carries $load KB/s at 100 ms and 0-$jitter ms of jitter"
+    )]
+    [Arguments(10, 28, 0, 500)]
+    [Arguments(5, 150, 30, 1_000)]
+    public async Task LosesAtAnySpeed(int loss, int load, int jitter, int limit)
+    {
+        var slowest = Each(
+                16,
+                seed =>
+                {
+                    var clock = new SimClock();
+                    var stream = new Stream(
+                        clock,
+                        new Cubic(),
+                        new Travel(100 * Ms, loss, jitter * Ms),
+                        link: null,
+                        seed,
+                        (_, _) => PerFlush(load * 1_000)
+                    );
+                    clock.RunUntil(44 * Second);
+                    var waits = stream.WaitsBetween(5 * Second, 40 * Second).Order().ToList();
+                    return waits[waits.Count * 99 / 100];
+                }
+            )
+            .Order()
+            .ToList();
+
+        // One unlucky run is seconds slower than the rest, so the middle one is asked.
+        await Assert.That(slowest[slowest.Count / 2] / Ms).IsLessThanOrEqualTo(limit);
     }
 
     [Test]
@@ -231,25 +265,14 @@ public class SpeedTests
         await Assert.That(waits[waits.Count * 99 / 100] / Ms).IsLessThanOrEqualTo(300);
     }
 
-    [Test]
-    [DisplayName(
-        "RFC 9002 §7: beside one TCP flow at $rate KB/s and $roundTrip ms, 0-$jitter ms of jitter, it takes at least 0.8 times its share and at most 1.5 times"
-    )]
-    [Arguments(250, 40, 0.5, 0)]
-    [Arguments(250, 100, 1, 0)]
-    [Arguments(625, 100, 4, 0)]
-    [Arguments(625, 40, 0.5, 30)]
-    [Arguments(250, 100, 0.5, 30)]
-    public async Task Shares(int rate, int roundTrip, double buffer, int jitter)
+    static double ShareBeside(int seeds, int roundTrip, int jitter, Func<ulong, ILink> create)
     {
         var shares = Each(
-            jitter == 0 ? 8 : 24,
+            seeds,
             seed =>
             {
                 var clock = new SimClock();
-                var bytesPerSecond = rate * 1_000L;
-                var depth = Math.Max((long)(bytesPerSecond * roundTrip * buffer / 1_000), 7_200);
-                var link = new QueuedLink(bytesPerSecond, depth);
+                var link = create(seed);
                 var ours = Join(new Cubic(), seed);
                 var tcp = Join(Tcp(), seed + 5_000);
                 clock.RunUntil(8 * Second);
@@ -268,9 +291,48 @@ public class SpeedTests
                     );
             }
         );
+        return shares.Sum(share => share.Ours) / (double)shares.Sum(share => share.Tcp);
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9002 §7: beside one TCP flow at $rate KB/s and $roundTrip ms, 0-$jitter ms of jitter, it takes at least 0.8 times its share and at most 1.5 times"
+    )]
+    [Arguments(250, 40, 0.5, 0)]
+    [Arguments(250, 100, 1, 0)]
+    [Arguments(625, 100, 4, 0)]
+    [Arguments(625, 40, 0.5, 30)]
+    [Arguments(250, 100, 0.5, 30)]
+    public async Task Shares(int rate, int roundTrip, double buffer, int jitter)
+    {
+        var bytesPerSecond = rate * 1_000L;
+        var depth = Math.Max((long)(bytesPerSecond * roundTrip * buffer / 1_000), 7_200);
 
         await Assert
-            .That(shares.Sum(share => share.Ours) / (double)shares.Sum(share => share.Tcp))
+            .That(
+                ShareBeside(
+                    jitter == 0 ? 8 : 24,
+                    roundTrip,
+                    jitter,
+                    _ => new QueuedLink(bytesPerSecond, depth)
+                )
+            )
             .IsBetween(0.8, 1.5);
     }
+
+    [Test]
+    [DisplayName(
+        "§8.3: what a router drops early to keep its queue short does not pass for a link's own loss: beside one TCP flow at 250 KB/s and 100 ms it takes at most 2.6 times its share"
+    )]
+    public async Task SharesWhereDroppedEarly() =>
+        await Assert
+            .That(
+                ShareBeside(
+                    12,
+                    roundTrip: 100,
+                    jitter: 0,
+                    seed => new EarlyDroppingLink(250_000, 15 * Ms, new SimRandom(seed + 77))
+                )
+            )
+            .IsLessThanOrEqualTo(2.6);
 }

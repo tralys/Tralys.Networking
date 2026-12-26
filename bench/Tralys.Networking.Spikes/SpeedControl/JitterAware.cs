@@ -4,7 +4,7 @@ namespace Tralys.Networking.Spikes.SpeedControl;
 
 // A policer keeps dropping and a fade does it once, so the worst moment is left out of the count.
 // A queue lifts every round trip together; varying delay makes neighbours differ, so only that widens the limit.
-sealed class JitterAware(
+class JitterAware(
     int lossLimit,
     long fade,
     double gain,
@@ -18,13 +18,13 @@ sealed class JitterAware(
 ) : KeptWindow
 {
     const int LowSlots = 10;
-    readonly SlidingLowest low = new(LowSlots);
-    readonly SlidingLowest recent = new(recentSlots);
+    protected readonly SlidingLowest low = new(LowSlots);
+    protected readonly SlidingLowest recent = new(recentSlots);
     long previous;
     double variation;
-    long fullUntil;
-    long policedAt;
-    long smoothed;
+    protected long fullUntil;
+    protected long policedAt;
+    protected long smoothed;
 
     protected override bool CountsOnlySettled => countsSettled;
     protected override int Least => least * SpikeEngine.Datagram;
@@ -50,18 +50,25 @@ sealed class JitterAware(
     {
         base.OnLost(lost, now);
         var newest = lost[^1].Time;
-        if (IsPoliced(newest))
-            Pause(newest, now);
+        if (!IsPoliced(newest))
+            return;
+        BeforePause(now);
+        Pause(newest, now);
     }
 
-    void Pause(long sentAt, long now)
+    protected virtual void BeforePause(long now) { }
+
+    protected virtual double LostAnyway(int packets) => 0;
+
+    protected void Pause(long sentAt, long now)
     {
         policedAt = sentAt;
         fullUntil = now + Math.Max(holdOff, holdRoundTrips * smoothed);
     }
 
     bool IsPoliced(long at) =>
-        LostOfLast > lossLimit && LostOutside(fade, at - lossCounts, at) > lossLimit;
+        LostOfLast > lossLimit
+        && LostOutside(fade, at - lossCounts, at, out var sent) > lossLimit + LostAnyway(sent);
 
     public override void Reset(long now)
     {
@@ -86,11 +93,14 @@ sealed class JitterAware(
 
     public override long Floor(long now)
     {
-        if (now <= fullUntil || low.Value == Clock.Never)
-            return 0;
-        var allowed = Math.Max((low.Value * 0.1) + (5 * Clock.Millisecond), gain * variation);
-        return recent.Value - low.Value > allowed ? 0 : FloorFor(low.Value);
+        return now <= fullUntil || low.Value == Clock.Never || HasQueue ? 0 : FloorFor(low.Value);
     }
+
+    protected bool HasQueue =>
+        recent.Value - low.Value
+        > Math.Max((low.Value * QueueShare) + (5 * Clock.Millisecond), gain * variation);
+
+    protected virtual double QueueShare => 0.1;
 }
 
 sealed class SlidingLowest(int slots)

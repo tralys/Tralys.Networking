@@ -54,7 +54,7 @@ switch (spike)
             "       speed-relay [--scale n] [--only burst,change,policed,shared]"
         );
         Console.Error.WriteLine(
-            "       speed-sim [--threads n] [--scale n] [--first-seed n] [--sweep] [--only burst,policed,far,shared,change,fade,reorder,harder]"
+            "       speed-sim [--threads n] [--scale n] [--first-seed n] [--sweep] [--only burst,policed,far,lossy,shared,change,fade,reorder,harder]"
         );
         return 2;
 }

@@ -133,7 +133,7 @@ Left out:
 | 6.2.1 | An acknowledgement restarts the PTO | `EngineTests.IdlePings`, `LimitTests.AckEndsBackoff` |
 | 6.2.2.1 | No PTO while the 3 times limit blocks sending | `DialTests.UnprovenChoice`: until its first address has answered a server sends nothing but probes |
 | 6.2.4, 7.5, 7.6.2 | A PTO sends ack-needing packets, unblocked and counted | `EngineTests.ProbeTimeouts`, `EngineTests.ProbesGoOn`, `LimitTests.ProbesAsk` |
-| 7 | The controller meets RFC 8085 §3.1 | `SpeedTests.Shares`: at most 1.5 times the share of one competing CUBIC flow. `SpeedTests.Policed`: at most 2.5 times what CUBIC loses on a link that drops the excess. Both simulated. A drop in bandwidth is simulated in `bench/` only |
+| 7 | The controller meets RFC 8085 §3.1 | `SpeedTests.Shares`: at most 1.5 times the share of one competing CUBIC flow, and `SpeedTests.SharesWhereDroppedEarly` 2.6 times on a narrow link whose router drops early to keep its queue short. `SpeedTests.Policed`: at most 2.5 times what CUBIC loses on a link that drops the excess. All simulated. A drop in bandwidth is simulated in `bench/` only |
 | 7 | The window holds, except for probes | `EngineTests.EverySeed`. A PING passes it too, a full one only once silent or beside the answer to a challenge: **our departure**, M1 and M8, held by `ServerMoveTests.PingsOnceSilent` |
 | 7.3.1 | Loss ends slow start | `CubicTests.SlowStart` |
 | 7.4 | A loss after the first acknowledged packet counts | `EngineTests.PersistentCongestion` |
@@ -155,7 +155,7 @@ Left out:
 |---|---|---|
 | 4.2 | Time limited by the application does not count | `CubicTests.Idle` |
 | 4.4, 4.5 | Growth follows the formula in both regions, within 2% over 20 s | `CubicTests.Formula` |
-| 4.6 | Loss cuts the window and the threshold at once | `CubicTests.SlowStart`: a loss cuts to 70%, unless the kept window holds: **our departure** |
+| 4.6 | Loss cuts the window and the threshold at once | `CubicTests.SlowStart`: a loss cuts to 70%, unless the kept window holds or a trial runs: **our departure**, `CubicTests.Kept`, `CubicTests.Tries` |
 | 4.6 | The window does not grow while it is not used | `CubicTests.Idle`, `CubicTests.PastTheCap` |
 | 4.8 | After a timeout growth starts afresh from the window it left | `CubicTests.Persistent` |
 | 4.10 | Slow start below the threshold | `CubicTests.SlowStart` |

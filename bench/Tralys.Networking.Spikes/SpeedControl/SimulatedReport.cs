@@ -47,6 +47,14 @@ sealed class SimulatedReport(int threads, int scale, int firstSeed)
         new(Change.None, 80_000, 4),
     ];
 
+    static readonly LossyCase[] lossy =
+    [
+        .. from roundTrip in new[] { 100 * Ms, 200 * Ms }
+        from loss in new[] { 0.03, 0.05, 0.1 }
+        from load in new[] { 28_000L, 64_000L, 150_000L }
+        select new LossyCase(roundTrip, loss, load),
+    ];
+
     static readonly FadeCase[] fades =
     [
         .. from roundTrip in new[] { 50 * Ms, 100 * Ms }
@@ -99,6 +107,13 @@ sealed class SimulatedReport(int threads, int scale, int firstSeed)
             Policed(PolicedCases, candidates);
         if (Wants("far"))
             Policed(farPoliced, candidates);
+        if (Wants("lossy"))
+            Table(
+                "Wait p99 on a link that loses packets at any speed, ms (no limit set)",
+                lossy.Select(c => $"{c.RoundTrip / Ms}ms {c.Loss * 100:0}% {c.Load / 1000}K"),
+                candidates,
+                (candidate, i) => $"{Burst(lossy[i], candidate, 12 * scale):0}"
+            );
         if (Wants("reorder"))
             Table(
                 "Burst p99 with packets out of order, 1% lost, ms (pass: under 250)",

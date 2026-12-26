@@ -10,12 +10,18 @@ internal sealed class KeptWindow
     const int Most = 64 * ShortPacket.Datagram;
     const long BytesPerSecond = 400_000;
 
+    // Of a link that loses packets at any speed. Losses hold a sender back less there, so it has to ask for less, or other traffic gets too little.
+    const int LeastLossy = 10 * ShortPacket.Datagram;
+    const long LossyBytesPerSecond = 300_000;
+
     const int History = 100;
     const int MostLost = 5;
     const long LossCounts = Micros.Second;
     const long Fade = 100 * Micros.Millisecond;
     const long ShortestPause = 3 * Micros.Second;
     const int PauseRoundTrips = 75;
+    const long LossyFor = 30 * Micros.Second;
+    const long ProvenFor = 10 * Micros.Second;
 
     const double QueueShare = 0.1;
     const long QueueDelay = 5 * Micros.Millisecond;
@@ -42,8 +48,17 @@ internal sealed class KeptWindow
     double variation;
     long policedAt;
     long pausedUntil;
+    SpeedTrial trial = new();
+
+    // How large a window has been tried on a link that loses packets at any speed. 0 for other links.
+    double lossyUpTo;
+    double tried;
+    long lossyUntil;
+    long provesAgainAt;
 
     public KeptWindow() => Reset(0);
+
+    public bool IsTrying => trial.IsRunning;
 
     public void Reset(long now)
     {
@@ -56,6 +71,8 @@ internal sealed class KeptWindow
         smoothed = 0;
         variation = 0;
         pausedUntil = -Micros.Never;
+        trial = new SpeedTrial();
+        lossyUpTo = 0;
     }
 
     public void OnRoundTrip(RoundTrip roundTrip, long now)
@@ -69,20 +86,88 @@ internal sealed class KeptWindow
         latest.Add(sample, smoothed, now);
     }
 
-    public void OnAcknowledged(ReadOnlySpan<SettledPacket> packets)
+    public void OnAcknowledged(ReadOnlySpan<SettledPacket> packets, long now)
     {
         foreach (var packet in packets)
+        {
             Enter(packet, lostAt: null);
+            Count(packet, isLost: false, now);
+        }
     }
 
     public void OnLost(ReadOnlySpan<SettledPacket> packets, long now)
     {
         foreach (var packet in packets)
+        {
             Enter(packet, lostAt: now);
-        ref var newest = ref recent[(next - 1 + History) % History];
-        if (IsPoliced(newest.SentAt))
-            Pause(ref newest);
+            Count(packet, isLost: true, now);
+        }
+        if (lost > MostLost)
+            lossyUntil = now + LossyFor;
+        else if (lossyUpTo > 0 && now > lossyUntil)
+            (lossyUpTo, trial) = (0, new SpeedTrial());
+        ref var newest = ref Newest;
+        if (!IsPoliced(newest.SentAt))
+            return;
+        if (lossyUpTo > 0)
+            trial.Fail(smoothed, now);
+        else if (now > pausedUntil && !trial.IsRunning)
+            trial.Await(smoothed, now);
+        lossyUpTo = 0;
+        Pause(ref newest);
     }
+
+    // Asked at a loss, while the window holds the sender back. A policer has just dropped a packet, so it has nothing saved up that would let a trial pass.
+    public bool TryFaster(double window, long now)
+    {
+        var isWanted =
+            lossyUpTo > 0
+                ? lossyUpTo < Kept || now >= provesAgainAt
+                : now <= pausedUntil && window < Kept && trial.MayBegin(now);
+        if (!isWanted || trial.IsRunning || HasQueue)
+            return false;
+        trial.Begin(now);
+        tried = 2 * window;
+        provesAgainAt = now + ProvenFor;
+        return true;
+    }
+
+    // True once all that a trial takes is under way.
+    public bool OnSent(long now) => trial.OnSent(smoothed, now);
+
+    void Count(SettledPacket packet, bool isLost, long now)
+    {
+        var result = trial.Count(packet, isLost);
+        if (result == TrialResult.None)
+            return;
+        var isPoliced = result == TrialResult.Policed;
+        if (isPoliced || (HasQueue && lossyUpTo == 0))
+            trial.Fail(smoothed, now);
+        else
+            trial.Stop();
+        if (isPoliced && lossyUpTo > 0)
+        {
+            lossyUpTo = 0;
+            Pause(ref Newest);
+        }
+        else if (result == TrialResult.Lossy && !HasQueue)
+        {
+            BeginLossy(now);
+        }
+    }
+
+    void BeginLossy(long now)
+    {
+        lossyUpTo = Math.Max(lossyUpTo, tried);
+        lossyUntil = now + LossyFor;
+        // Nothing found later may bring back the wait for the losses that began it.
+        pausedUntil = policedAt = -Micros.Never;
+        earlier = none;
+        foreach (ref var fate in recent.AsSpan())
+            fate.HasPaused = false;
+    }
+
+    ref Fate Newest => ref recent[(next - 1 + History) % History];
 
     // Packets out of order are first taken for lost, and would pass for a policer if they went on counting.
     public void OnFound(long number)
@@ -128,13 +213,26 @@ internal sealed class KeptWindow
 
     public long Floor(long now)
     {
-        if (now <= pausedUntil || lowest.Value == Micros.Never)
+        if (now <= pausedUntil || HasQueue)
             return 0;
-        var allowed = Math.Max((lowest.Value * QueueShare) + QueueDelay, VariationGain * variation);
-        if (latest.Value - lowest.Value > allowed)
-            return 0;
-        return Math.Clamp(BytesPerSecond * lowest.Value / Micros.Second, Least, Most);
+        return lossyUpTo > 0 ? (long)Math.Min(Kept, lossyUpTo) : Kept;
     }
+
+    long Kept =>
+        lowest.Value == Micros.Never ? 0
+        : lossyUpTo > 0 ? For(LossyBytesPerSecond, LeastLossy)
+        : For(BytesPerSecond, Least);
+
+    long For(long bytesPerSecond, int least) =>
+        Math.Clamp(bytesPerSecond * lowest.Value / Micros.Second, least, Most);
+
+    // Less passes where losses tell little of other traffic, and delay has to.
+    bool HasQueue =>
+        latest.Value - lowest.Value
+        > Math.Max(
+            QueueDelay + (lossyUpTo > 0 ? 0 : lowest.Value * QueueShare),
+            VariationGain * variation
+        );
 
     // A policer keeps dropping and a fade does it once, so the worst moment is left out.
     bool IsPoliced(long at)
@@ -142,10 +240,15 @@ internal sealed class KeptWindow
         if (lost <= MostLost)
             return false;
         Span<long> times = stackalloc long[History];
-        var count = 0;
+        var (count, sent) = (0, 0);
         foreach (var fate in recent)
-            if (fate.IsLost && fate.SentAt > at - LossCounts && fate.SentAt <= at)
+        {
+            if (fate.SentAt <= at - LossCounts || fate.SentAt > at)
+                continue;
+            sent++;
+            if (fate.IsLost)
                 times[count++] = fate.SentAt;
+        }
         times = times[..count];
         times.Sort();
         var worst = 0;
@@ -155,7 +258,7 @@ internal sealed class KeptWindow
                 from++;
             worst = Math.Max(worst, to - from + 1);
         }
-        return count - worst > MostLost;
+        return count - worst > MostLost + (lossyUpTo > 0 ? trial.MostLostOf(sent) : 0);
     }
 
     void Enter(SettledPacket packet, long? lostAt)

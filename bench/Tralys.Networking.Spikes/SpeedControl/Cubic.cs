@@ -21,6 +21,7 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
     long idleFrom;
     (double Window, double Threshold, double Highest) before;
     int unfound;
+    double beforeTrial;
 
     public override long Window => (long)window;
 
@@ -56,6 +57,8 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
         )
             blockedAt = now;
         kept?.OnSent(order);
+        if (kept?.HasSentTrial(now) == true)
+            window = Math.Min(window, beforeTrial);
     }
 
     public override void OnAck(
@@ -66,10 +69,13 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
     )
     {
         roundTrip = engine.SmoothedRoundTrip;
-        kept?.OnAck(acked);
+        var wasTrying = IsOnTrial;
+        kept?.OnAck(acked, now);
         if (sample > 0)
             kept?.OnRoundTrip(engine.AdjustedRoundTrip, roundTrip, now);
-        var limited = now - blockedAt <= roundTrip + (25 * Clock.Millisecond);
+        if (wasTrying && !IsOnTrial)
+            EndTrial(now);
+        var limited = !IsOnTrial && IsHeldBack(now);
         foreach (var packet in acked)
         {
             if (packet.Time <= recoveryFrom)
@@ -91,6 +97,35 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
             else
                 Grow(packet.Size, now);
         }
+    }
+
+    bool IsOnTrial => kept is { IsTrying: true };
+
+    bool IsHeldBack(long now) => now - blockedAt <= roundTrip + (25 * Clock.Millisecond);
+
+    bool GoesOnTrial(bool wasTrying, long now)
+    {
+        if (IsOnTrial)
+            return true;
+        if (wasTrying)
+            EndTrial(now);
+        else if (IsHeldBack(now) && kept?.TryFaster(window, now) == true)
+        {
+            beforeTrial = window;
+            window *= 2;
+            recoveryFrom = now;
+            epoch = idleFrom = -1;
+            unfound = 0;
+            return true;
+        }
+        return false;
+    }
+
+    void EndTrial(long now)
+    {
+        window = Math.Max(Math.Min(window, beforeTrial), kept?.Floor(now) ?? 0);
+        threshold = window;
+        epoch = -1;
     }
 
     public override void OnFound(long order)
@@ -131,7 +166,10 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
         long now
     )
     {
+        var wasTrying = IsOnTrial;
         kept?.OnLost(lost, now);
+        if (!persistent && GoesOnTrial(wasTrying, now))
+            return;
         if (lost[^1].Time > recoveryFrom)
         {
             before = (window, threshold, highest);
