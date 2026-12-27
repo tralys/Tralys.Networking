@@ -1793,4 +1793,59 @@ public class SimTests
 
         await Assert.That(atServer.Stats.RoundTrip.TotalMilliseconds).IsBetween(195, 260);
     }
+
+    [Test]
+    [DisplayName("Both ends count the same, and find nothing lost where nothing is, UDP: $isOnUdp")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task CountsAgree(bool isOnUdp)
+    {
+        using var place = new SimPlace(73);
+        var client = place.Connect(wifi with { PassesUdp = isOnUdp });
+        var server = place.LogIn(client);
+        Talk(place, client, server, times: 1_000);
+        place.Until(() =>
+            (client.Connection.Stats, server.Stats) is var (one, other)
+            && (one.BytesSent, one.PacketsSent) == (other.BytesReceived, other.PacketsReceived)
+            && (other.BytesSent, other.PacketsSent) == (one.BytesReceived, one.PacketsReceived)
+        );
+        var stats = server.Stats;
+
+        await Assert.That(stats.BytesReceived).IsGreaterThan(100_000);
+        await Assert.That(stats.PacketsReceived > 500).IsEqualTo(isOnUdp);
+        await Assert.That(stats.SendRate).IsEqualTo(isOnUdp ? 10 * 1_200 * 25 : 0);
+        await Assert.That(stats.LowestRoundTrip.TotalMilliseconds).IsBetween(40, 66);
+        await Assert.That(stats.PacketsMissed).IsLessThan(8);
+        await Assert.That((stats.PacketsLost, stats.Slowdowns)).IsEqualTo((0L, 0L));
+    }
+
+    [Test]
+    [DisplayName("What a client loses on its way up, its server knows of within one in a hundred")]
+    public async Task MissedAtServer()
+    {
+        using var place = new SimPlace(74);
+        var client = place.Connect(mobile with { LossPercent = 8 });
+        var server = place.LogIn(client);
+        Talk(place, client, server, times: 4_000);
+        var (sent, stats) = (client.Connection.Stats, server.Stats);
+        var lost = sent.PacketsSent - stats.PacketsReceived;
+
+        await Assert.That(lost / (double)sent.PacketsSent).IsBetween(0.06, 0.10);
+        await Assert
+            .That(stats.PacketsMissed / (double)sent.PacketsSent)
+            .IsEqualTo(lost / (double)sent.PacketsSent)
+            .Within(0.01);
+        await Assert.That(sent.Slowdowns).IsBetween(1, sent.PacketsLost);
+        await Assert.That(stats.RoundTripVariation).IsGreaterThan(TimeSpan.Zero);
+    }
+
+    static void Talk(SimPlace place, SimGuest client, Connection server, int times)
+    {
+        for (; times > 0; times--)
+        {
+            client.Connection.Append(new byte[100]);
+            server.Append(new byte[500]);
+            place.Pass(TimeSpan.FromMilliseconds(30));
+        }
+    }
 }

@@ -54,6 +54,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
 
     public (byte[] Message, QuicCore? Core) Welcome(Hello hello, long now)
     {
+        connection.OfferedUdpPort = udpPort;
         var ids = new ulong[HeldIds.Limit];
         if (udpPort != 0)
             foreach (ref var id in ids.AsSpan())

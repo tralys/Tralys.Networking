@@ -83,6 +83,8 @@ internal abstract class SessionEngine : IDisposable
     protected Stage At { get; set; }
     protected SessionEnding Ending { get; set; }
     protected CloseWord Why { get; private set; }
+    protected long BytesSent { get; set; }
+    protected long BytesReceived { get; set; }
 
     public bool IsOpen => At == Stage.Open;
 
@@ -101,6 +103,18 @@ internal abstract class SessionEngine : IDisposable
     public abstract void OnResumed(bool runsRarely);
 
     public abstract void WriteGauges();
+
+    protected LinkGauges WriteGauges(RoundTrip measured, bool isOnUdp)
+    {
+        var gauges = Link.Link.Gauges;
+        gauges.RoundTrip = measured.Known;
+        gauges.LowestRoundTrip = measured.Lowest;
+        gauges.Variation = measured.IsMeasured ? measured.Variation : 0;
+        gauges.BytesSent = BytesSent;
+        gauges.BytesReceived = BytesReceived;
+        gauges.IsOnUdp = isOnUdp;
+        return gauges;
+    }
 
     protected abstract void Close(CloseWord word, long now);
 

@@ -18,6 +18,9 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
     readonly LossRecovery recovery;
     readonly SilenceMeter silence;
     long newestUseful = -1;
+    long firstReceived = Micros.Never;
+    long packetsReceived;
+    long packetsSent;
 
     // Where the peer's close came from, until it is answered there: the path in use may be the one that failed.
     Route? closedFrom;
@@ -148,13 +151,25 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
 
     public override void WriteGauges()
     {
-        if (IsOpen)
-            Link.Link.Gauges.Set(
-                recovery.RoundTrip.Known,
-                recovery.NextNumber,
-                recovery.Lost - recovery.WronglyLost,
-                isUdp: true
-            );
+        if (!IsOpen)
+            return;
+        var gauges = WriteGauges(recovery.RoundTrip, isOnUdp: true);
+        gauges.Sent = packetsSent;
+        gauges.Lost = recovery.Lost - recovery.WronglyLost;
+        gauges.Received = packetsReceived;
+        gauges.Missed = Missed;
+        gauges.SendRate = speed.RateOver(recovery.RoundTrip.Smoothed);
+        gauges.Slowdowns = speed.Slowdowns;
+    }
+
+    long Missed
+    {
+        get
+        {
+            var numbers = opener.Largest - firstReceived + 1;
+            var leftOut = (long)(numbers * LossRecovery.SkippedShare);
+            return packetsReceived == 0 ? 0 : Math.Max(0, numbers - packetsReceived - leftOut);
+        }
     }
 
     // What goes on telling a peer that may not have heard of the close. Null when the peer closed first, or when nobody was ever there.

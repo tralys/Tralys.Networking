@@ -129,7 +129,10 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
             return;
         if (!isPersistent && GoesOnTrial(wasTrying, now))
             return;
-        if (packets[^1].SentAt > cutAt)
+        var isCut = packets[^1].SentAt > cutAt;
+        if (isCut || isPersistent)
+            Slowdowns++;
+        if (isCut)
         {
             undone = new Before(
                 window,
@@ -198,6 +201,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         if (stillLost == 0 || number < firstLost || --stillLost > 0 || window > undone.Window)
             return;
         (window, threshold, peak, untilPeak, renoWindow, beforeCut, growingSince, cutAt) = undone;
+        Slowdowns--;
     }
 
     // Time in which the window was not needed is no time it could have grown in.

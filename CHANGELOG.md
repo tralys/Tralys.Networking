@@ -11,6 +11,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `Connection.Fits`: whether a message can be appended without closing anybody. A server that asks first loses no player to
   `DownCause.Overflow` when a crowd's network stalls: those who take nothing are refused first, and the others go on.
+- `LinkStats` tells of both directions: `BytesSent`, `BytesReceived`, `PacketsReceived` and `PacketsMissed`, which is what
+  the other side sent and never arrived. It also has `SendRate`, `QueueTime` and `Slowdowns` for what holds a connection
+  back, and `LowestRoundTrip` and `RoundTripVariation`.
+- `Connection.OfferedUdpPort`: at a server, the UDP port a client was told to try. With `Stats.IsOnUdp` it shows a port that
+  nobody gets through to.
+
+### Changed
+
+- `LinkStats.PacketsSent` counts packets. It counted their numbers, of which one in 256 is left out on purpose.
 
 ## [0.1.0] - 2026-12-25
 

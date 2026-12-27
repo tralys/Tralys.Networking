@@ -115,6 +115,7 @@ internal sealed class RecordCore : SessionEngine
     public void OnBytes(scoped ReadOnlySpan<byte> bytes, long now)
     {
         heardAt = now;
+        BytesReceived += bytes.Length;
         if (isSilent && !IsEnding)
         {
             isSilent = false;
@@ -204,6 +205,7 @@ internal sealed class RecordCore : SessionEngine
         if (writer.At == 0)
             return 0;
         isWriting = true;
+        BytesSent += Varint.TwoBytes + writer.At;
         Varint.WriteTwoBytes(target, writer.At);
         return Varint.TwoBytes + writer.At;
     }
@@ -362,7 +364,7 @@ internal sealed class RecordCore : SessionEngine
 
     public override void OnResumed(bool runsRarely) => RoundTrip.OnPaused(pingsSent, runsRarely);
 
-    public override void WriteGauges() => Link.Link.Gauges.Set(RoundTrip.Known, 0, 0, isUdp: false);
+    public override void WriteGauges() => WriteGauges(RoundTrip, isOnUdp: false);
 
     CloseCode? ReadAnswer(ref FrameReader reader, long now)
     {

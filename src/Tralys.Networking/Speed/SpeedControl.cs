@@ -12,6 +12,17 @@ internal abstract class SpeedControl
 
     public long OpensAt => pacer.OpensAt(BytesPerSecond);
 
+    // How often losses cut it, but for those that were none.
+    public long Slowdowns { get; protected set; }
+
+    // Pacing leaves room above what the window lets through.
+    public long RateOver(long roundTrip) =>
+        (long)
+            Math.Min(
+                BytesPerSecond,
+                (double)Window * Micros.Second / Math.Max(roundTrip, Micros.Millisecond)
+            );
+
     // The session goes on over another path, and `roundTrip` says what is known of that one.
     public virtual void Reset(RoundTrip roundTrip, long now) => pacer = new Pacer();
 

@@ -1,2 +1,20 @@
 #nullable enable
+Tralys.Networking.Connection.OfferedUdpPort.get -> ushort
+Tralys.Networking.LinkStats.BytesReceived.get -> long
+Tralys.Networking.LinkStats.BytesReceived.init -> void
+Tralys.Networking.LinkStats.BytesSent.get -> long
+Tralys.Networking.LinkStats.BytesSent.init -> void
+Tralys.Networking.LinkStats.LowestRoundTrip.get -> System.TimeSpan
+Tralys.Networking.LinkStats.LowestRoundTrip.init -> void
+Tralys.Networking.LinkStats.PacketsMissed.get -> long
+Tralys.Networking.LinkStats.PacketsMissed.init -> void
+Tralys.Networking.LinkStats.PacketsReceived.get -> long
+Tralys.Networking.LinkStats.PacketsReceived.init -> void
+Tralys.Networking.LinkStats.QueueTime.get -> System.TimeSpan
+Tralys.Networking.LinkStats.RoundTripVariation.get -> System.TimeSpan
+Tralys.Networking.LinkStats.RoundTripVariation.init -> void
+Tralys.Networking.LinkStats.SendRate.get -> long
+Tralys.Networking.LinkStats.SendRate.init -> void
+Tralys.Networking.LinkStats.Slowdowns.get -> long
+Tralys.Networking.LinkStats.Slowdowns.init -> void
 Tralys.Networking.Connection.Fits(int length) -> bool

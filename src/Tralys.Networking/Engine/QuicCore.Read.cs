@@ -38,6 +38,9 @@ internal sealed partial class QuicCore
             default:
                 return;
         }
+        firstReceived = Math.Min(firstReceived, number);
+        packetsReceived++;
+        BytesReceived += packet.Length;
         paths.OnPacket(from, packet.Length);
         if (!Budget.TrySpend(now))
             return;

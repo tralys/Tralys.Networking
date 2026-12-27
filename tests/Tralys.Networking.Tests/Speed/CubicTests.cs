@@ -161,7 +161,7 @@ public class CubicTests
         Lose();
         cubic.OnFound(number - 1);
         cubic.OnFound(number - 3);
-        var half = cubic.Window;
+        var (half, slowdowns) = (cubic.Window, cubic.Slowdowns);
         cubic.OnFound(number - 2);
         var undone = cubic.Window;
         Pass(Ms);
@@ -169,6 +169,7 @@ public class CubicTests
 
         await Assert.That(half).IsLessThan(before);
         await Assert.That(undone).IsEqualTo(before);
+        await Assert.That((slowdowns, cubic.Slowdowns)).IsEqualTo((1L, 0L));
         await Assert.That(cubic.Window).IsEqualTo(2 * before);
     }
 

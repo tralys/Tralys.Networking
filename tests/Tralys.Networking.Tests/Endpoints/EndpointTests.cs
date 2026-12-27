@@ -87,6 +87,9 @@ public class EndpointTests
         await Assert.That(took.TotalMilliseconds).IsGreaterThan(2_900);
         await Assert.That(tap.Open).IsEqualTo(0);
         await Assert.That(connection.Stats.IsOnUdp).IsFalse();
+        await Assert
+            .That((int)place.AtServer[0].Connection.OfferedUdpPort)
+            .IsEqualTo(published.Port);
     }
 
     [Test]

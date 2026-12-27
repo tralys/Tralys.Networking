@@ -19,6 +19,8 @@ internal sealed class PacketOpener(PacketKey key, bool canEncryptTwice, long fai
 
     public long Failures { get; private set; } = failures;
 
+    public long Largest => window.Largest;
+
     // Opens in place. Only a packet that verified moves the window, so a forgery cannot use up a number.
     public Opening Open(Span<byte> packet, int numberAt, out long number, out int bodyAt)
     {

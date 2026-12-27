@@ -157,7 +157,7 @@ Keep `root.key` offline. Revocation is not checked, so give certificates short l
 
 ## UDP, TLS and WebSockets
 
-Every login goes over TLS to `Listen`. Then the client tries the UDP port, and after 3 seconds without an answer it stays on TLS. The application does nothing different, and `Connection.Stats.IsOnUdp` says which it is. Open both the TCP and the UDP port in the firewall.
+Every login goes over TLS to `Listen`. Then the client tries the UDP port, and after 3 seconds without an answer it stays on TLS. The application does nothing different, and `Connection.Stats.IsOnUdp` says which it is. Open both the TCP and the UDP port in the firewall. At a server `Connection.OfferedUdpPort` says which port a client was told to try: when nobody who was told a port is on UDP, something on the way blocks it.
 
 - Without `UdpPorts` everyone stays on TLS.
 - A machine with several IPv4 or several IPv6 addresses names the one clients dial in `UdpAddresses`, one of each family at most.
@@ -191,6 +191,17 @@ NetworkChange.NetworkAddressChanged += (_, _) => client.OnAddressesChanged();
 ```
 
 A connection on TLS or a WebSocket survives an outage, but not a new address.
+
+## Why does it lag?
+
+`Connection.Stats` can tell, at either end and from any thread. What it counts is counted from the login on, so read it once a second and take the difference. That can be below zero: a packet that turns up late is no longer lost, and a slowdown for nothing is taken back.
+
+| Look at | It says |
+|---|---|
+| `PacketsLost` of `PacketsSent`, `PacketsMissed` of `PacketsReceived` | The network loses packets, on the way out or on the way in. The second is an estimate and needs a thousand packets to mean much |
+| `RoundTrip` far above `LowestRoundTrip`, or a high `RoundTripVariation` | Packets wait in the network: somebody shares the line, or the Wi-Fi is bad |
+| `QueueTime`, `Slowdowns` | Messages wait here, because losses made the connection send more slowly |
+| None of these | It is not the network. Look at how often the loop and the workers run |
 
 ## Testing
 

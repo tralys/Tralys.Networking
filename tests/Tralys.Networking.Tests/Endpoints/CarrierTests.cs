@@ -114,6 +114,7 @@ public class CarrierTests
             .That(Matches(session.Place.AtServer, up) && Matches(session.Heard, down))
             .IsTrue();
         await Assert.That(stats.IsOnUdp).IsEqualTo(carrier == Carrier.Udp);
+        await Assert.That(session.Server.OfferedUdpPort > 0).IsEqualTo(carrier == Carrier.Udp);
         await Assert
             .That(IPAddress.IsLoopback(session.Server.RemoteAddress.ToEndPoint().Address))
             .IsTrue();

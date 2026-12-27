@@ -81,6 +81,9 @@ internal sealed class LossRecovery(
     const int MostDoublings = 12;
     const int SkipWithin = 512;
     const int SkippedKept = 512;
+
+    // Of all numbers, on average.
+    public const double SkippedShare = 2.0 / (SkipWithin + 1);
     const int AckOnlyKept = 64;
     const int LostKept = 4_096;
 

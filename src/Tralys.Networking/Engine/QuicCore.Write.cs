@@ -22,9 +22,11 @@ internal sealed partial class QuicCore
             if (total == 0)
                 route = to;
             total += written;
+            packetsSent += written > 0 ? 1 : 0;
             if (written < ShortPacket.Datagram || to != active)
                 break;
         }
+        BytesSent += total;
         return total;
     }
 

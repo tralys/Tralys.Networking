@@ -70,11 +70,17 @@ public static class NetReason
     public const uint Outdated = 0xFFFF_0007;
 }
 
-/// <summary>How a connection is doing.</summary>
+/// <summary>How a connection is doing. It counts from the end of the login.</summary>
 public readonly record struct LinkStats
 {
     /// <summary>The smoothed round trip, or zero before the first is known.</summary>
     public TimeSpan RoundTrip { get; init; }
+
+    /// <summary>The shortest one on the path in use, or zero before the first is known. What <see cref="RoundTrip"/> is above it, packets spend waiting somewhere.</summary>
+    public TimeSpan LowestRoundTrip { get; init; }
+
+    /// <summary>How far round trips stray from <see cref="RoundTrip"/> on average, or zero before the first is known.</summary>
+    public TimeSpan RoundTripVariation { get; init; }
 
     /// <summary>Bytes appended and not sent yet.</summary>
     public long Unsent { get; init; }
@@ -87,6 +93,28 @@ public readonly record struct LinkStats
 
     /// <summary>How many of them count as lost. One that turns up late no longer does.</summary>
     public long PacketsLost { get; init; }
+
+    /// <summary>Packets received over UDP.</summary>
+    public long PacketsReceived { get; init; }
+
+    /// <summary>How many more the other side sent that have not arrived, judging by the numbers that are missing. An estimate: it leaves some numbers out on purpose, about one in 256, and that share is taken off. So it says little before a thousand have been received.</summary>
+    public long PacketsMissed { get; init; }
+
+    /// <summary>Bytes sent: whole UDP packets, or off UDP what the link was given to carry.</summary>
+    public long BytesSent { get; init; }
+
+    /// <summary>Bytes received, counted the same way.</summary>
+    public long BytesReceived { get; init; }
+
+    /// <summary>The most bytes a second that it lets itself send now, judging by what the path has carried and lost. It rises only while more waits than may leave, up to 1 MiB. Zero off UDP, where the system decides.</summary>
+    public long SendRate { get; init; }
+
+    /// <summary>How often losses made it send more slowly. One where every packet turned up after all no longer counts.</summary>
+    public long Slowdowns { get; init; }
+
+    /// <summary>How long a message appended now waits before it is sent, at <see cref="SendRate"/>. Zero off UDP, where nobody can tell.</summary>
+    public TimeSpan QueueTime =>
+        SendRate > 0 ? TimeSpan.FromSeconds((double)Unsent / SendRate) : TimeSpan.Zero;
 
     /// <summary>Whether it runs over UDP rather than the link it logged in on.</summary>
     public bool IsOnUdp { get; init; }
@@ -128,6 +156,9 @@ public sealed class Connection
     /// <summary>Tells it from every other connection of the same server or client.</summary>
     public ConnectionId Id { get; }
 
+    /// <summary>At a server, the UDP port its client was told to try, or 0 when it was offered none. The client is on UDP only if <see cref="LinkStats.IsOnUdp"/> says so: a port that none of those offered it get through to is closed somewhere on the way. At a client always 0.</summary>
+    public ushort OfferedUdpPort { get; internal set; }
+
     /// <summary>For the application's own use. The library never looks at it.</summary>
     public object? Tag { get; set; }
 
@@ -161,10 +192,18 @@ public sealed class Connection
             return new LinkStats
             {
                 RoundTrip = TimeSpan.FromMicroseconds(gauges.RoundTrip),
+                LowestRoundTrip = TimeSpan.FromMicroseconds(gauges.LowestRoundTrip),
+                RoundTripVariation = TimeSpan.FromMicroseconds(gauges.Variation),
                 Unsent = appended - sent,
                 Unacknowledged = appended - released,
                 PacketsSent = gauges.Sent,
                 PacketsLost = gauges.Lost,
+                PacketsReceived = gauges.Received,
+                PacketsMissed = gauges.Missed,
+                BytesSent = gauges.BytesSent,
+                BytesReceived = gauges.BytesReceived,
+                SendRate = gauges.SendRate,
+                Slowdowns = gauges.Slowdowns,
                 IsOnUdp = gauges.IsOnUdp,
             };
         }
