@@ -234,6 +234,7 @@ internal sealed class LoopSide<TMemory>
             TakeBack(ended);
             arrival = Report(ReceivedKind.Down, ended);
             arrival.Why = new CloseWord(TMemory.PlainGet(ref ended.FromWorker.DownWhy));
+            arrival.History = TMemory.PlainGet(ref ended.History);
             return true;
         }
         if (lane.Taken >= pushed)

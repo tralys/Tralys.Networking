@@ -20,12 +20,13 @@ internal sealed class ClientDialling : IDisposable
         Hello hello,
         NetEndpoint server,
         NetClientOptions options,
+        RunningClock clock,
         Action ready
     )
     {
         (Connection, Hello, Server) = (connection, hello, server);
         (this.options, time) = (options, options.Time);
-        Link = new WorkerLink<Hardware>(connection.Link);
+        Link = new WorkerLink<Hardware>(connection.Link, clock);
         began = time.GetTimestamp();
         stopping = new CancellationTokenSource(NetTiming.Login, options.Time);
         task = options.Network.Dial(

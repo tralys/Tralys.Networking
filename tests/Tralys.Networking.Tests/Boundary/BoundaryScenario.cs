@@ -178,6 +178,10 @@ abstract class BoundaryScenario : Scenario
                 known |= 2;
                 result.Downs++;
                 result.Why = arrival.Why;
+                Violation.Unless(
+                    arrival.History == Carriers[link.Number].Link.History,
+                    "Down without its history"
+                );
                 break;
             case ReceivedKind.Message:
                 Span<byte> payload = stackalloc byte[1];

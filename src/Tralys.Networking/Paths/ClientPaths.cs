@@ -1,3 +1,4 @@
+using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 
 namespace Tralys.Networking.Paths;
@@ -131,6 +132,7 @@ internal sealed class ClientPaths : PathRules
     {
         if (phase == Phase.Won && now >= wonAt + WinWait(smoothed))
         {
+            History?.Note(Decision.PathLost);
             phase = Phase.Looking;
             OpenNext(now);
         }
@@ -163,7 +165,12 @@ internal sealed class ClientPaths : PathRules
         wonAt = now;
         asking = null;
         askAt = openAt = Micros.Never;
-        return new PathMove(KeepsEstimates: false, FirstRoundTrip: Math.Max(1, now - sentAt));
+        var roundTrip = Math.Max(1, now - sentAt);
+        History?.Note(
+            active.IsV6 ? Decision.MovedToV6 : Decision.MovedToV4,
+            (int)(roundTrip / Micros.Millisecond)
+        );
+        return new PathMove(KeepsEstimates: false, roundTrip);
     }
 
     // Something sent on the path in use was acknowledged, so the others and their ids are done with.
@@ -283,6 +290,7 @@ internal sealed class ClientPaths : PathRules
         var isV6 = opened == 0 ? last.IsV6 : !last.IsV6;
         if (TryOpen(isV6, out var path) || TryOpen(!isV6, out path))
         {
+            History?.Note(path.IsV6 ? Decision.OpenedOnV6 : Decision.OpenedOnV4);
             searched.Add(path);
             asking = path;
             askAt = openedAt = now;
@@ -293,6 +301,10 @@ internal sealed class ClientPaths : PathRules
                 Leave(searched[0]);
                 searched.RemoveAt(0);
             }
+        }
+        else
+        {
+            History?.Note(ids.Spare == 0 ? Decision.NoIdLeft : Decision.NoNetwork);
         }
         opened++;
         openAt = now + Pause(now);

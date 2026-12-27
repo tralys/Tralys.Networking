@@ -37,6 +37,7 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
         opener = setup.Opener;
         paths = setup.Paths;
         speed = setup.Speed;
+        paths.History = speed.History = Link.History;
         recovery = new LossRecovery(speed, this, setup.Entropy, setup.FirstNumber);
         silence = setup.Silence;
         silenceLimit = setup.SilenceLimit;
@@ -59,6 +60,12 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
         At = Stage.Open;
         owesHandshakeDone = true;
         TellAddress();
+        MarkUp();
+    }
+
+    void MarkUp()
+    {
+        Link.History.Note(Decision.UpOnUdp);
         Link.MarkUp();
     }
 
@@ -142,10 +149,11 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
     }
 
     // The device says its network changed, so there is no reason to wait for silence.
-    public void OnNetworkChanged(long now)
+    public void OnNetworkChanged(long now, Decision why = Decision.NetworkReported)
     {
         if (IsOver || !IsOpen)
             return;
+        Link.History.Note(why);
         recovery.DistrustPath();
         silence.Declare(now);
         FallSilent(now);

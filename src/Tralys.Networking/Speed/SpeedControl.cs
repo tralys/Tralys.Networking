@@ -1,3 +1,5 @@
+using Tralys.Networking.Boundary;
+
 namespace Tralys.Networking.Speed;
 
 internal readonly record struct SettledPacket(long Number, long SentAt, int Size);
@@ -5,6 +7,8 @@ internal readonly record struct SettledPacket(long Number, long SentAt, int Size
 internal abstract class SpeedControl
 {
     Pacer pacer = new();
+
+    public History? History { get; set; }
 
     public abstract long Window { get; }
     public abstract long BytesPerSecond { get; }

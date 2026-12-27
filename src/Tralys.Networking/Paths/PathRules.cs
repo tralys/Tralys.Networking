@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 
 namespace Tralys.Networking.Paths;
@@ -23,6 +24,8 @@ internal readonly record struct ProbingPacket(
 internal abstract class PathRules(EntropySource entropy)
 {
     const int MostResponses = 8;
+
+    public History? History { get; set; }
 
     protected ChallengeBook Challenges { get; } = new(entropy);
     protected Queue<(Route To, long Data)> Responses { get; } = new();

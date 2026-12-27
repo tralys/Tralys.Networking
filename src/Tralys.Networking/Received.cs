@@ -1,3 +1,6 @@
+using Tralys.Networking.Boundary;
+using Tralys.Networking.Endpoints;
+
 namespace Tralys.Networking;
 
 /// <summary>What was received.</summary>
@@ -51,4 +54,11 @@ public readonly ref struct Received
 
     /// <summary>With <see cref="ReceivedKind.Down"/> at a client whose login failed: what the server said when it refused, or what went wrong on the way there. Otherwise empty. For a person to read.</summary>
     public string Text { get; internal init; }
+
+    internal CloseWord Why { get; init; }
+    internal History? History { get; init; }
+
+    /// <summary>With <see cref="ReceivedKind.Down"/>: what the connection decided while it lasted, for a person to read: why it stayed on TLS, when it fell silent, where it looked for another path, why it sent more slowly, and what ended it, with the protocol's own code. One line each, the oldest first, with the seconds left until the end. While this process stood still they do not count. What repeats shares a line, and of a long life only the login and the latest lines are kept. It holds no address and nothing that was sent, so it may be logged. Otherwise empty.</summary>
+    /// <returns>The text, written anew by each call.</returns>
+    public string DescribeHistory() => History is null ? "" : HistoryText.Of(History, Why);
 }

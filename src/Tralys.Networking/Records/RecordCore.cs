@@ -60,6 +60,7 @@ internal sealed class RecordCore : SessionEngine
         window = setup.Limits.Window;
         givesUpAfter = NetTiming.GivesUpAfter(IsServer, setup.SilenceLimit);
         heardAt = setup.Now;
+        Link.History.Note(Decision.UpOnLink);
         Link.MarkUp();
     }
 

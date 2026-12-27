@@ -31,6 +31,7 @@ internal abstract class Dial(WorkerLink<Hardware> link, Dial.Stage first, long d
     public virtual long Deadline => HasEnded ? Micros.Never : EndsAt;
 
     protected long EndsAt { get; set; } = deadline;
+    protected History History => link.History;
 
     protected virtual bool ReadsLink => NeedsLink;
 

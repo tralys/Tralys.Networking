@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Speed;
 
@@ -94,7 +95,10 @@ internal sealed class ServerPaths : PathRules
     public override PathMove? OnNewest(Route from, long id, long timeout, long now)
     {
         if (isHeldHome && id == homeId && from != home)
+        {
+            History?.Note(Decision.CopyRefused);
             return null;
+        }
         (newest, newestId) = (from, id);
         if (from == active)
         {
@@ -140,6 +144,7 @@ internal sealed class ServerPaths : PathRules
             return null;
         isHeldHome = true;
         newest = home;
+        History?.Note(Decision.CopyFound);
         return Move(home, timeout, now);
     }
 
@@ -156,7 +161,11 @@ internal sealed class ServerPaths : PathRules
         foreach (var path in paths)
         {
             if (now >= path.GivesUpAt)
+            {
                 path.ChallengeAt = path.GivesUpAt = Micros.Never;
+                if (path.Route == newest && !path.IsProven)
+                    History?.Note(Decision.NeverAnswered);
+            }
             if (now < path.ChallengeAt || !CanSend(path, SmallestProbe))
                 continue;
             packet = Spend(path, null, asks: true, timeout, now);
@@ -238,8 +247,16 @@ internal sealed class ServerPaths : PathRules
     {
         ref var oldest = ref movedAt[moves % MovesPerSecond];
         if (now - oldest < Micros.Second)
+        {
+            History?.Note(Decision.MovesTooOften);
             return null;
+        }
         oldest = now;
+        History?.Note(
+            to.Remote.IsSameHost(active.Remote) ? Decision.FollowedToPort
+            : to.Remote.IsV4 ? Decision.FollowedToV4
+            : Decision.FollowedToV6
+        );
         moves++;
         Settle(to, newestId);
         return Move(to, timeout, now);
@@ -281,6 +298,8 @@ internal sealed class ServerPaths : PathRules
             return known;
         if (paths.Count == MostPaths)
             paths.RemoveAt(FindSpare());
+        if (isProven)
+            History?.Note(Decision.SeenElsewhere);
         var added = new Path(route);
         paths.Add(added);
         return added;

@@ -10,6 +10,7 @@ internal struct Arrival<TMemory>
     public int Length;
     public long ArrivedAt;
     public CloseWord Why;
+    public History? History;
 
     // A message never wraps around the ring.
     public readonly ReadOnlySpan<byte> Bytes =>

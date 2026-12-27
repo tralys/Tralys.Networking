@@ -80,7 +80,14 @@ internal abstract class Session<TSelf> : IDisposable
     // Any thread.
     protected void Queue() => worker.Queue(Timer.Owner);
 
-    public void OnResumed(bool runsRarely) => Engine?.OnResumed(runsRarely);
+    public void OnResumed(bool runsRarely)
+    {
+        Link.History.Note(
+            Decision.StoodStill,
+            (int)Math.Min(worker.Clock.LastPause / Micros.Millisecond, int.MaxValue)
+        );
+        Engine?.OnResumed(runsRarely);
+    }
 
     public bool LookAtCalendar(long calendar, long now) =>
         Engine?.LookAtCalendar(calendar, now) == true;

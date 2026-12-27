@@ -229,7 +229,7 @@ internal sealed partial class QuicCore
         if (At != Stage.Chosen)
             return;
         At = Stage.Open;
-        Link.MarkUp();
+        MarkUp();
     }
 
     CloseCode? ReadClose(ref FrameReader reader, bool isTransport, Route from)

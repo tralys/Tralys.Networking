@@ -138,8 +138,13 @@ internal abstract class SessionEngine : IDisposable
     }
 
     // At a client, before a pass reads anything. True when its deadline is another one now.
-    public bool LookAtCalendar(long calendar, long now) =>
-        sleep.Look(calendar, IsOpen && !IsEnding, now);
+    public bool LookAtCalendar(long calendar, long now)
+    {
+        if (!sleep.Look(calendar, IsOpen && !IsEnding, now))
+            return false;
+        Link.History.Note(Decision.Slept);
+        return true;
+    }
 
     protected void OnAnswered(long sentAt) => sleep.OnAnswered(sentAt);
 
@@ -253,6 +258,7 @@ internal abstract class SessionEngine : IDisposable
     {
         if (!Sending.TryTakeBlocked(out at))
             return false;
+        Link.History.Note(Decision.Blocked);
         writer.Put(FrameType.StreamDataBlocked);
         writer.Put((byte)0);
         writer.Put(at);

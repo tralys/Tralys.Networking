@@ -92,14 +92,16 @@ internal sealed class ClientDial : Dial
         host.OnWelcome(welcome);
         if (welcome.Udp is not { } offer)
         {
+            History.Note(Decision.NoUdpOffered);
             At = Stage.AwaitsStarted;
             return;
         }
+        History.Note(Decision.UdpOffered);
         Core = host.CreateCore(welcome, offer, now);
         if (Core is null)
         {
             offer.Dispose();
-            ChooseTls();
+            ChooseTls(Decision.NoUdpSocket);
             return;
         }
         choosesTlsAt = now + ClientPaths.DialsFor;
@@ -116,13 +118,15 @@ internal sealed class ClientDial : Dial
         }
         if (now < choosesTlsAt)
             return;
+        var isAnswered = Core?.IsPathProven == true;
         Core?.Dispose();
         Core = null;
-        ChooseTls();
+        ChooseTls(isAnswered ? Decision.UdpHalfAnswered : Decision.UdpUnanswered);
     }
 
-    void ChooseTls()
+    void ChooseTls(Decision why)
     {
+        History.Note(why);
         host.CloseUdp();
         Outgoing.Enqueue(Prologue.WriteChoice(isUdp: false));
         At = Stage.AwaitsStarted;

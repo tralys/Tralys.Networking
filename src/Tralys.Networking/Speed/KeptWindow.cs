@@ -59,6 +59,7 @@ internal sealed class KeptWindow
     public KeptWindow() => Reset(0);
 
     public bool IsTrying => trial.IsRunning;
+    public TrialResult Outcome { get; private set; }
 
     public void Reset(long now)
     {
@@ -110,9 +111,14 @@ internal sealed class KeptWindow
         if (!IsPoliced(newest.SentAt))
             return;
         if (lossyUpTo > 0)
+        {
             trial.Fail(smoothed, now);
+            Outcome = TrialResult.Policed;
+        }
         else if (now > pausedUntil && !trial.IsRunning)
+        {
             trial.Await(smoothed, now);
+        }
         lossyUpTo = 0;
         Pause(ref newest);
     }
@@ -127,6 +133,7 @@ internal sealed class KeptWindow
         if (!isWanted || trial.IsRunning || HasQueue)
             return false;
         trial.Begin(now);
+        Outcome = TrialResult.Nothing;
         tried = 2 * window;
         provesAgainAt = now + ProvenFor;
         return true;
@@ -145,6 +152,7 @@ internal sealed class KeptWindow
             trial.Fail(smoothed, now);
         else
             trial.Stop();
+        Outcome = result == TrialResult.Lossy && HasQueue ? TrialResult.Nothing : result;
         if (isPoliced)
         {
             lossyUpTo = 0;
@@ -211,9 +219,11 @@ internal sealed class KeptWindow
         pausedUntil = loss.LostAt + Math.Max(ShortestPause, PauseRoundTrips * smoothed);
     }
 
+    public bool SeesPolicer(long now) => now <= pausedUntil;
+
     public long Floor(long now)
     {
-        if (now <= pausedUntil || HasQueue)
+        if (SeesPolicer(now) || HasQueue)
             return 0;
         return lossyUpTo > 0 ? (long)Math.Min(Kept, lossyUpTo) : Kept;
     }
@@ -227,7 +237,7 @@ internal sealed class KeptWindow
         Math.Clamp(bytesPerSecond * lowest.Value / Micros.Second, least, Most);
 
     // Less passes where losses tell little of other traffic, and delay has to.
-    bool HasQueue =>
+    public bool HasQueue =>
         latest.Value - lowest.Value
         > Math.Max(
             QueueDelay + (lossyUpTo > 0 ? 0 : lowest.Value * QueueShare),

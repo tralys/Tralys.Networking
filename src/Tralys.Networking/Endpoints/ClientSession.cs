@@ -161,7 +161,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
                     Core?.OnPacket(incoming.AsSpan(0, length), new Route(default, number), now);
             }
             if (next.Port.IsDead && Core is { } core && core.Active.Socket == number)
-                core.OnNetworkChanged(now);
+                core.OnNetworkChanged(now, Decision.SocketTaken);
         }
     }
 
@@ -223,7 +223,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
             && Core is { IsSilent: false } core
             && core.Active.Socket == to.Socket
         )
-            core.OnNetworkChanged(worker.Clock.Now);
+            core.OnNetworkChanged(worker.Clock.Now, Decision.SocketRefused);
     }
 
     protected override void Report()

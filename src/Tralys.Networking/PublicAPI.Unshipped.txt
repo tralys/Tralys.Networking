@@ -26,3 +26,4 @@ Tralys.Networking.LinkStats.SendRate.get -> long
 Tralys.Networking.LinkStats.SendRate.init -> void
 Tralys.Networking.LinkStats.Slowdowns.get -> long
 Tralys.Networking.LinkStats.Slowdowns.init -> void
+Tralys.Networking.Received.DescribeHistory() -> string!

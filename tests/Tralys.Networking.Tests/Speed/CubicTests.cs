@@ -1,3 +1,4 @@
+using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Speed;
 using TUnit.Assertions.Enums;
@@ -401,7 +402,8 @@ public class CubicTests
     [Arguments(false)]
     public async Task Tries(bool isPoliced)
     {
-        var tries = new Cubic();
+        var history = new History(clock: null);
+        var tries = new Cubic { History = history };
         for (var i = 0; i < 40; i++)
             Settle(isLost: false);
         long before;
@@ -428,6 +430,9 @@ public class CubicTests
         await Assert.That(tried).IsEqualTo(2 * before);
         await Assert.That(meanwhile).IsEqualTo(before);
         await Assert.That(tries.Window).IsEqualTo(isPoliced ? before : tried);
+        await Assert
+            .That(history[^1].What)
+            .IsEqualTo(isPoliced ? Decision.TrialPoliced : Decision.TrialLossy);
 
         void Settle(bool isLost)
         {

@@ -1,3 +1,4 @@
+using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 
 namespace Tralys.Networking.Speed;
@@ -153,6 +154,8 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
             window = Math.Max(Math.Max(window * Beta, LeastWindow), floor);
             threshold = window;
             growingSince = -1;
+            if (!isPersistent)
+                NoteCut(now);
         }
         stillLost += packets.Length;
         if (!isPersistent)
@@ -162,7 +165,18 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         peak = beforeCut = 0;
         cutAt = growingSince = -1;
         collapsedAt = now;
+        History?.Note(Decision.Collapsed, Packets);
     }
+
+    int Packets => (int)(window / Datagram);
+
+    void NoteCut(long now) =>
+        History?.Note(
+            kept?.SeesPolicer(now) == true ? Decision.CutForPolicer
+                : kept?.HasQueue == true ? Decision.CutForQueue
+                : Decision.CutForLoss,
+            Packets
+        );
 
     bool IsOnTrial => kept is { IsTrying: true };
 
@@ -177,6 +191,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
             EndTrial(now);
         else if (IsHeldBack(now) && kept?.TryFaster(window, now) == true)
         {
+            History?.Note(Decision.TrialBegan);
             beforeTrial = window;
             window *= 2;
             cutAt = now;
@@ -189,6 +204,14 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
 
     void EndTrial(long now)
     {
+        History?.Note(
+            kept?.Outcome switch
+            {
+                TrialResult.Lossy => Decision.TrialLossy,
+                TrialResult.Policed => Decision.TrialPoliced,
+                _ => Decision.TrialVoid,
+            }
+        );
         window = Math.Max(Math.Min(window, beforeTrial), kept?.Floor(now) ?? 0);
         threshold = window;
         growingSince = -1;
@@ -202,6 +225,7 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
             return;
         (window, threshold, peak, untilPeak, renoWindow, beforeCut, growingSince, cutAt) = undone;
         Slowdowns--;
+        History?.Note(Decision.CutUndone);
     }
 
     // Time in which the window was not needed is no time it could have grown in.

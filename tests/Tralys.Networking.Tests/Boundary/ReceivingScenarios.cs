@@ -363,11 +363,12 @@ sealed class TwoWorkers(bool goesDown) : Scenario
     {
         var loop = new LoopSide<Model>(2, 1, 2, new PoisoningPool<Model>());
         Link<Model>[] links = [new(0, loop.Lanes[0]), new(1, loop.Lanes[1])];
+        Carrier[] carriers = [new(links[0]), new(links[1])];
         foreach (var link in links)
             link.IsAdmitted = true;
         if (thread > 0)
         {
-            var carrier = new Carrier(links[thread - 1]);
+            var carrier = carriers[thread - 1];
             var lane = loop.Lanes[thread - 1];
             carrier.Link.MarkUp();
             if (goesDown)

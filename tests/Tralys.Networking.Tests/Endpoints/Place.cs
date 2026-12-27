@@ -6,7 +6,8 @@ sealed record Heard(
     byte[] Bytes,
     DownCause Cause,
     uint Reason,
-    string Text
+    string Text,
+    string History
 )
 {
     public static Heard Of(Received received) =>
@@ -16,7 +17,8 @@ sealed record Heard(
             received.Bytes.ToArray(),
             received.Cause,
             received.Reason,
-            received.Text
+            received.Text,
+            received.DescribeHistory()
         );
 }
 

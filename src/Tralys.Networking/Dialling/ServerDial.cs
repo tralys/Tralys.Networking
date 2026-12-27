@@ -49,6 +49,7 @@ internal sealed class ServerDial(IServerDialHost host, WorkerLink<Hardware> link
         }
         (var message, Core) = host.Welcome(hello, now);
         Outgoing.Enqueue(message);
+        History.Note(Core is null ? Decision.NoUdpOffered : Decision.UdpOffered);
         if (Core is null)
         {
             Start();
@@ -67,6 +68,8 @@ internal sealed class ServerDial(IServerDialHost host, WorkerLink<Hardware> link
         }
         if (!isUdp)
         {
+            var hasAnswered = Core?.IsPathProven == true;
+            History.Note(hasAnswered ? Decision.ClientChoseTlsAnyway : Decision.ClientChoseTls);
             Core?.Dispose();
             Core = null;
             Start();

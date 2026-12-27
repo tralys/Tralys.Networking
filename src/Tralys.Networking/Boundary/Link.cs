@@ -22,6 +22,7 @@ internal sealed class Link<TMemory> : IShared
     public RefCell<Block> First;
     public RefCell<Link<TMemory>> NextMarked;
     public RefCell<PeerAddress> Address;
+    public RefCell<History> History;
 
     public Link(int number, Lane<TMemory> lane, int cap = int.MaxValue)
     {
@@ -41,6 +42,7 @@ internal sealed class Link<TMemory> : IShared
         TMemory.NamePlain(ref First, "first", number);
         TMemory.NamePlain(ref NextMarked, "nextMarked", number);
         TMemory.Name(ref Address, "address", number);
+        TMemory.NamePlain(ref History, "history", number);
     }
 
     public int Id { get; set; }

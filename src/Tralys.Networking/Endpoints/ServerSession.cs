@@ -17,7 +17,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
     long forged;
 
     public ServerSession(ServerWorker worker, Accepted client, Connection connection, long now)
-        : base(worker, client.Transport, new WorkerLink<Hardware>(connection.Link))
+        : base(worker, client.Transport, new WorkerLink<Hardware>(connection.Link, worker.Clock))
     {
         (this.worker, this.connection, admission) = (worker, connection, client.Admission);
         udpPort = client.OffersUdp ? worker.PublishedPort : (ushort)0;

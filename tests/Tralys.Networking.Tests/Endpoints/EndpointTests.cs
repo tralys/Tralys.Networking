@@ -1258,6 +1258,9 @@ public class EndpointTests
         await Assert.That(client.Heard[^1].Cause).IsEqualTo(DownCause.Fault);
         await Assert.That(client.Heard[^1].Reason).IsEqualTo(NetReason.Fault);
         await Assert.That(place.AtServer[^1].Reason).IsEqualTo(NetReason.Fault);
+        await Assert.That(client.Heard[^1].History).Contains("the other side");
+        await Assert.That(client.Heard[^1].History).Contains("INTERNAL_ERROR (0x01)");
+        await Assert.That(place.AtServer[^1].History).Contains("this side");
     }
 
     [Test]

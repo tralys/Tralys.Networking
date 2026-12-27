@@ -59,7 +59,9 @@ internal sealed class ClientWorker(NetClientOptions options, Lane<Hardware> lane
             // Asked in here, or whoever lets go of what has begun could miss this one.
             if (IsDisposed)
                 return false;
-            begun.Add(new ClientDialling(connection, hello, server, options, Lane.Bell.Wake));
+            begun.Add(
+                new ClientDialling(connection, hello, server, options, Clock, Lane.Bell.Wake)
+            );
             Volatile.Write(ref isQuiet, 0);
         }
         Lane.Bell.Wake();

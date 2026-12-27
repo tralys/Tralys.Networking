@@ -223,6 +223,32 @@ A client also hears `Forgotten` when it comes back to a server that let go of it
 | `QueueTime`, `Slowdowns` | Messages wait here, because losses made the connection send more slowly |
 | None of these | It is not the network. Look at how often the loop and the workers run |
 
+## Why was a player thrown out?
+
+Every connection notes what it decides, at either end and on every carrier. Ask for it once the connection is over:
+
+```csharp
+case ReceivedKind.Down:
+    if (received.Cause is DownCause.Timeout or DownCause.Lost or DownCause.Fault)
+        Log(received.DescribeHistory());
+    break;
+```
+
+This client lost its network, and no other path answered:
+
+```
+   -21.120 s  UDP was offered
+   -21.000 s  up on UDP
+   -19.450 s  behind
+   -18.000 s  silent
+   -18.000 s  opened a socket on IPv4 to look for another path, 10 times until -2.000 s
+     0.000 s  over: nothing was heard for too long, SilentTooLong (0xFFFF0005)
+```
+
+Had one answered, a line would say that it moved there, and the server's history would say that it followed, or why it refused. Others say why a client stayed on TLS, whether losses were taken for a policer's, how long the process stood still, and which code of the protocol ended the connection, where `Received.Reason` says only `NetReason.Fault`.
+
+The text holds no address and nothing that was sent, so it may go into a log or a crash report. It is written only when asked for. Until then a history takes less than 1 KB: 32 lines, of which those of the login are never given up. What repeats shares a line.
+
 ## Testing
 
 `Tralys.Networking.Testing` runs the same servers and clients in memory, on a clock that moves only when told to. The same seed and the same calls give the same run. TLS is left out. A server that is disposed, and another made at the ports it had, play a restart.

@@ -26,6 +26,8 @@ internal static class Arrivals
             // The standard's own numbers would read as an application's.
             Reason = arrival.Why.Code.IsTransport ? NetReason.Fault : arrival.Why.Reason,
             Text = connection.RefusalText,
+            Why = arrival.Why,
+            History = arrival.History,
         };
     }
 }

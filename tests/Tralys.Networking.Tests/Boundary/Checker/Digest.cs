@@ -113,6 +113,7 @@ static class Digest
         type == typeof(Cell)
         || type == typeof(Signal)
         || type == typeof(Region)
+        || type == typeof(History)
         || type == typeof(string)
         || type.Name.StartsWith("RefCell", StringComparison.Ordinal)
         || type.Name.EndsWith("Line", StringComparison.Ordinal)

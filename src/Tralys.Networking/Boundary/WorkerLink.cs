@@ -1,7 +1,9 @@
+using Tralys.Networking.Endpoints;
+
 namespace Tralys.Networking.Boundary;
 
 [FramePath]
-internal sealed class WorkerLink<TMemory>(Link<TMemory> link)
+internal sealed class WorkerLink<TMemory>
     where TMemory : struct, IMemory
 {
     public const long BehindBit = 1;
@@ -12,7 +14,15 @@ internal sealed class WorkerLink<TMemory>(Link<TMemory> link)
     Cursor newest;
     long health;
 
-    public Link<TMemory> Link { get; } = link;
+    public WorkerLink(Link<TMemory> link, RunningClock? clock = null)
+    {
+        Link = link;
+        History = new History(clock);
+        TMemory.Register(History);
+    }
+
+    public Link<TMemory> Link { get; }
+    public History History { get; }
     public long Published { get; private set; }
     public CloseWord Close { get; private set; }
     public long? End { get; private set; }
@@ -67,9 +77,17 @@ internal sealed class WorkerLink<TMemory>(Link<TMemory> link)
 
     public void MarkUp() => SetHealth(UpBit, true);
 
-    public void SetBehind(bool isBehind) => SetHealth(BehindBit, isBehind);
+    public void SetBehind(bool isBehind)
+    {
+        if (SetHealth(BehindBit, isBehind))
+            History.Note(isBehind ? Decision.Behind : Decision.CaughtUp);
+    }
 
-    public void SetSilent(bool isSilent) => SetHealth(SilentBit, isSilent);
+    public void SetSilent(bool isSilent)
+    {
+        if (SetHealth(SilentBit, isSilent))
+            History.Note(isSilent ? Decision.Silent : Decision.Heard);
+    }
 
     public void SetAddress(PeerAddress address)
     {
@@ -83,19 +101,22 @@ internal sealed class WorkerLink<TMemory>(Link<TMemory> link)
             return;
         IsDown = true;
         Why = why;
+        History.End();
+        TMemory.PlainSet(ref Link.History, History);
         TMemory.PlainSet(ref Link.FromWorker.DownWhy, why.Value);
         TMemory.Write(ref Link.FromWorker.DownAfter, Link.Lane.Pushed + 1);
         Link.Lane.Mark(Link);
     }
 
-    void SetHealth(long bit, bool isOn)
+    bool SetHealth(long bit, bool isOn)
     {
         var changed = isOn ? health | bit : health & ~bit;
         if (changed == health)
-            return;
+            return false;
         health = changed;
         TMemory.Write(ref Link.FromWorker.Health, health);
         Link.Lane.Mark(Link);
+        return true;
     }
 
     // Next is read only once a byte past the block is wanted: before that the loop may still be writing it.

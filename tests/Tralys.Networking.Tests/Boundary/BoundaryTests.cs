@@ -130,6 +130,15 @@ public class BoundaryTests
                 """
             )
         ),
+        ["a history is handed over after Down's mark"] = new(
+            "short-lived",
+            new Edit(WorkerLink, "        TMemory.PlainSet(ref Link.History, History);\n", ""),
+            new Edit(
+                WorkerLink,
+                "Link.Lane.Pushed + 1);\n",
+                "Link.Lane.Pushed + 1);\n        TMemory.PlainSet(ref Link.History, History);\n"
+            )
+        ),
         ["a throw marks Down a second time"] = new(
             "worker-throws",
             new Edit(WorkerLink, "if (IsDown)", "if (false)")

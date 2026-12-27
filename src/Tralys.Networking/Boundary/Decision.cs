@@ -1,0 +1,52 @@
+namespace Tralys.Networking.Boundary;
+
+internal enum Decision : byte
+{
+    UdpOffered,
+    NoUdpOffered,
+    NoUdpSocket,
+    UdpUnanswered,
+    UdpHalfAnswered,
+    ClientChoseTls,
+    ClientChoseTlsAnyway,
+    UpOnUdp,
+    UpOnLink,
+
+    Silent,
+    Heard,
+    Behind,
+    CaughtUp,
+    Blocked,
+    StoodStill,
+    Slept,
+
+    NetworkReported,
+    SocketTaken,
+    SocketRefused,
+    OpenedOnV4,
+    OpenedOnV6,
+    NoNetwork,
+    NoIdLeft,
+    MovedToV4,
+    MovedToV6,
+    PathLost,
+
+    SeenElsewhere,
+    FollowedToPort,
+    FollowedToV4,
+    FollowedToV6,
+    NeverAnswered,
+    MovesTooOften,
+    CopyFound,
+    CopyRefused,
+
+    CutForLoss,
+    CutForQueue,
+    CutForPolicer,
+    Collapsed,
+    CutUndone,
+    TrialBegan,
+    TrialLossy,
+    TrialPoliced,
+    TrialVoid,
+}
