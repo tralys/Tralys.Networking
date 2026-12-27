@@ -66,7 +66,9 @@ public sealed class NetServer : IDisposable
             options.ReceivedMessages,
             options.ReceivedBytes,
             new BlockPool<Hardware>(),
-            (int)Math.Min(int.MaxValue, options.SendMemory / Block.Size)
+            (int)Math.Min(int.MaxValue, options.SendMemory / Block.Size),
+            options.MaxConnections,
+            options.AfterLogin.Queue
         );
         counters = new Counters(options.Log, options.Time);
         gate = new AcceptGate(

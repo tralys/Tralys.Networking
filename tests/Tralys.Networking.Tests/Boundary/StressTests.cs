@@ -328,7 +328,12 @@ public class StressTests
                     var length = rng.Between(1, rng.Chance(5) ? LargestAppend : 100);
                     for (var at = 0; at < length; at++)
                         bytes[at] = Pattern(link.Number, link.Appended + at);
+                    var evicted = loop.Fits(link, length) ? loop.Evicted : -1;
                     loop.Append(link, [], bytes.AsSpan(0, length));
+                    Require(
+                        evicted < 0 || evicted == loop.Evicted,
+                        "an append that was to fit closed somebody"
+                    );
                     if (rng.Below(300) == 0)
                     {
                         loop.Close(

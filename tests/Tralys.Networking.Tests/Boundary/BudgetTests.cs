@@ -126,6 +126,80 @@ public class BudgetTests
         await Assert.That(waiting.Exists(IsShut)).IsFalse();
     }
 
+    [Test]
+    [DisplayName(
+        "H5: where every append is asked about first, nobody is closed, and those who take nothing are refused while the others go on"
+    )]
+    public async Task AskedFirst()
+    {
+        // The least a server may be given: everybody's own, and one full queue.
+        var many = Shared(budgetBlocks: (35 * 2) + 16, seats: 35);
+        var stuck = Enumerable.Range(0, 30).Select(_ => Capped(many)).ToList();
+        var taking = Enumerable.Range(0, 5).Select(_ => Capped(many)).ToList();
+        var refused = 0;
+        for (var i = 0; i < 100; i++)
+        {
+            stuck.ForEach(link => Offer(link));
+            foreach (var link in taking)
+            {
+                refused += Offer(link) ? 0 : 1;
+                Hardware.Write(ref link.FromWorker.Released, link.Appended);
+            }
+        }
+
+        await Assert.That(many.Evicted).IsEqualTo(0);
+        await Assert.That(stuck.Exists(link => many.Fits(link, Block.Size))).IsFalse();
+        await Assert.That(stuck.Sum(link => link.Held)).IsGreaterThan((30 * 2) + 8);
+        await Assert.That(refused).IsEqualTo(0);
+
+        bool Offer(Link<Hardware> link) =>
+            many.Fits(link, 2_000) && many.AppendMessage(link, new byte[2_000]);
+    }
+
+    [Test]
+    [DisplayName(
+        "H5: everybody has two blocks, also where others took more than their share unasked, and where there are seats without end"
+    )]
+    public async Task EverybodysOwn()
+    {
+        var few = Shared(budgetBlocks: 24, seats: 4);
+        few.Append(Capped(few), [], new byte[16 * Block.Size]);
+        few.Append(Capped(few), [], new byte[6 * Block.Size]);
+        var endless = Shared(budgetBlocks: int.MaxValue, seats: int.MaxValue);
+
+        await Assert.That(few.Fits(Capped(few), Block.Size)).IsTrue();
+        await Assert.That(endless.Fits(Capped(endless), 4 * Block.Size)).IsTrue();
+    }
+
+    [Test]
+    [DisplayName("H5: what has arrived at those with nothing more to say is there for others")]
+    public async Task GoneQuiet()
+    {
+        var many = Shared(budgetBlocks: 122, seats: 11);
+        for (var i = 0; i < 10; i++)
+        {
+            var quiet = Capped(many);
+            many.Append(quiet, [], new byte[9 * Block.Size]);
+            Hardware.Write(ref quiet.FromWorker.Released, quiet.Appended);
+        }
+
+        await Assert.That(many.Fits(Capped(many), 8 * Block.Size)).IsTrue();
+    }
+
+    LoopSide<Hardware> Shared(int budgetBlocks, int seats) =>
+        new(1, 1, 2, pool, budgetBlocks, seats, largestQueue: 16 * Block.Size);
+
+    Link<Hardware> Capped(LoopSide<Hardware> many)
+    {
+        var link = new Link<Hardware>(links++, many.Lanes[0], cap: 16 * Block.Size)
+        {
+            IsUp = true,
+            IsAdmitted = true,
+        };
+        many.Open(link);
+        return link;
+    }
+
     static bool IsShut(Link<Hardware> link) => link.Ending != LinkEnding.Open;
 
     Link<Hardware> Holding(int blocks, bool isAdmitted = true)

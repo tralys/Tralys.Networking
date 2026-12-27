@@ -11,9 +11,6 @@ namespace Tralys.Networking;
 /// <summary>How a <see cref="NetServer"/> is set up.</summary>
 public sealed record NetServerOptions
 {
-    // Every open queue keeps the block it writes to, even when all of it has arrived.
-    const int BlocksPerConnection = 2;
-
     const int UsualReceivedBytes = 8 << 20;
     const long UsualSendMemory = 768L << 20;
     const long UsualReceiveMemory = 256L << 20;
@@ -73,7 +70,7 @@ public sealed record NetServerOptions
     /// <summary>How many TLS handshakes compute at once. Unless set, a quarter of the processors.</summary>
     public int ComputingHandshakes { get; init; } = Math.Max(1, Environment.ProcessorCount / 4);
 
-    /// <summary>What all connections together may keep waiting to be sent, in bytes. Unless set, 768 MiB, or more where <see cref="MaxConnections"/> or <see cref="AfterLogin"/> needs it.</summary>
+    /// <summary>What all connections together may keep waiting to be sent, in bytes. Each has 8 KiB of it to itself and shares the rest, so with larger messages, or many of them on their way, a crowd needs more. Unless set, 768 MiB, or more where <see cref="MaxConnections"/> or <see cref="AfterLogin"/> needs it.</summary>
     public long SendMemory
     {
         get => sendMemory ?? Math.Max(UsualSendMemory, LeastSendMemory);
@@ -146,7 +143,8 @@ public sealed record NetServerOptions
 
     // In whole blocks, as it is counted: one full queue beside everybody's own blocks.
     long LeastSendMemory =>
-        (((long)MaxConnections * BlocksPerConnection) + BlocksOf(AfterLogin.Queue)) * Block.Size;
+        (((long)MaxConnections * LoopSide<Hardware>.BlocksForAnybody) + BlocksOf(AfterLogin.Queue))
+        * Block.Size;
 
     // Each worker has an equal share: a block for each of its connections, and one full window.
     long LeastReceiveMemory =>

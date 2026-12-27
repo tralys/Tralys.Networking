@@ -8,14 +8,22 @@ internal sealed class LoopSide<TMemory>
 {
     public const int MostLanes = 64;
 
+    // The one a queue writes to, and one that is still on its way. These are everybody's own, and what is more is shared.
+    public const int BlocksForAnybody = 2;
+    const int SweptAtOnce = 4;
+
     readonly Lane<TMemory>[] lanes;
     readonly BlockPool<TMemory> pool;
     readonly int budgetBlocks;
+    readonly long sharedBlocks;
+    readonly long queueBlocks;
     readonly SwapList<Link<TMemory>, OpenPlace> open = new();
     readonly SwapList<Link<TMemory>, DirtyPlace> dirty = new();
     Lane<TMemory>? held;
     int turn;
     int condemned;
+    int shared;
+    int swept;
     CloseWord drainWord;
 
     public LoopSide(
@@ -23,12 +31,18 @@ internal sealed class LoopSide<TMemory>
         int slots,
         int ringBytes,
         BlockPool<TMemory> pool,
-        int budgetBlocks = int.MaxValue
+        int budgetBlocks = int.MaxValue,
+        int seats = 0,
+        int largestQueue = int.MaxValue
     )
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(laneCount, MostLanes);
         this.pool = pool;
         this.budgetBlocks = budgetBlocks;
+        // Seats without end leave nothing to share, so then nothing is set aside.
+        var rest = budgetBlocks - ((long)seats * BlocksForAnybody);
+        sharedBlocks = rest > 0 ? rest : budgetBlocks;
+        queueBlocks = largestQueue / TMemory.BlockSize;
         Bell = new Doorbell<TMemory>("loopBell", 0);
         lanes = new Lane<TMemory>[laneCount];
         for (var i = 0; i < laneCount; i++)
@@ -92,6 +106,23 @@ internal sealed class LoopSide<TMemory>
         Copy(link, prefix);
         Copy(link, body);
         return true;
+    }
+
+    // An append of this length would then close nobody. The less is left of what is shared, the less of it any one may hold, so whoever takes nothing is refused long before the others are.
+    public bool Fits(Link<TMemory> link, int message)
+    {
+        if (link.Ending != LinkEnding.Open || HeardClose(link))
+            return false;
+        var length = (long)Varint.Size(message) + message;
+        var wanted = BlocksFor(link, length);
+        if (wanted > 0 || IsPastCap(link, length))
+            Reclaim(link);
+        if (IsPastCap(link, length))
+            return false;
+        if (wanted == 0 || HasShare(link, wanted))
+            return true;
+        ReclaimSome();
+        return HasShare(link, wanted);
     }
 
     public void Flush()
@@ -281,19 +312,50 @@ internal sealed class LoopSide<TMemory>
         open.Remove(link);
     }
 
-    static bool IsPastCap(Link<TMemory> link, int length) =>
+    static bool IsPastCap(Link<TMemory> link, long length) =>
         link.Appended + length - link.ReleasedSeen > link.Cap;
+
+    static long BlocksFor(Link<TMemory> link, long length)
+    {
+        var free = link.Tail is null ? 0 : TMemory.BlockSize - link.TailUsed;
+        return length <= free ? 0 : (length - free + TMemory.BlockSize - 1) / TMemory.BlockSize;
+    }
+
+    // While half is left, that is the longest queue there may be.
+    bool HasShare(Link<TMemory> link, long wanted)
+    {
+        if (BlocksCounted + wanted > budgetBlocks)
+            return false;
+        var left = sharedBlocks - shared;
+        var held = Shared(link.Held + wanted);
+        // Whoever appends without asking may have taken more than there was to share.
+        if (held == 0)
+            return true;
+        return held - Shared(link.Held) <= left && held * sharedBlocks <= 2 * left * queueBlocks;
+    }
+
+    static long Shared(long held) => Math.Max(0, held - BlocksForAnybody);
+
+    // Whoever has gone quiet still holds what arrived long ago. Only a few at a time, as thousands may be refused in a row.
+    void ReclaimSome()
+    {
+        for (var i = Math.Min(SweptAtOnce, open.Count); i > 0; i--)
+        {
+            swept = (swept + 1) % open.Count;
+            HeardClose(open[swept]);
+            Reclaim(open[swept]);
+        }
+    }
 
     void Overflow(Link<TMemory> link) =>
         Close(link, CloseWord.Abort(CloseCode.Overflow, DownCause.Overflow));
 
     bool SettleBlocks(Link<TMemory> link, int length)
     {
-        var free = link.Tail is null ? 0 : TMemory.BlockSize - link.TailUsed;
-        if (length <= free)
+        var wanted = (int)BlocksFor(link, length);
+        if (wanted == 0)
             return true;
         Reclaim(link);
-        var wanted = (length - free + TMemory.BlockSize - 1) / TMemory.BlockSize;
         if (BlocksCounted + wanted <= budgetBlocks)
             return true;
         var saved = 0;
@@ -363,7 +425,10 @@ internal sealed class LoopSide<TMemory>
         if (link.Ending >= to)
             return;
         if (link.Ending < LinkEnding.Doomed && to >= LinkEnding.Doomed)
+        {
             condemned += link.Held;
+            shared -= (int)Shared(link.Held);
+        }
         link.Ending = to;
     }
 
@@ -385,7 +450,8 @@ internal sealed class LoopSide<TMemory>
     {
         var block = pool.Rent();
         TMemory.PlainSet(ref block.Next, null);
-        link.Held++;
+        if (++link.Held > BlocksForAnybody)
+            shared++;
         if (link.Tail is { } tail)
         {
             tail.OwnNext = block;
@@ -404,6 +470,8 @@ internal sealed class LoopSide<TMemory>
 
     void GiveBack(Link<TMemory> link, Block block)
     {
+        if (link.Ending < LinkEnding.Doomed && link.Held > BlocksForAnybody)
+            shared--;
         link.Held--;
         if (link.Ending >= LinkEnding.Doomed)
             condemned--;

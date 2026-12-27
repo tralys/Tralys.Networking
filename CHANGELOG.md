@@ -5,6 +5,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `Connection.Fits`: whether a message can be appended without closing anybody. A server that asks first loses no player to
+  `DownCause.Overflow` when a crowd's network stalls: those who take nothing are refused first, and the others go on.
+
 ## [0.1.0] - 2026-12-25
 
 The first release. No players have used it yet, and nobody outside the project has reviewed it for security.

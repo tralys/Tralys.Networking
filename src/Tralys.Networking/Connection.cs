@@ -179,9 +179,20 @@ public sealed class Connection
         admission?.Admit();
     }
 
+    /// <summary>Whether a message can be appended now without any connection being closed for it. An application that asks before each <see cref="Append"/>, and leaves out or keeps back what does not fit, loses nobody to <see cref="DownCause.Overflow"/>. The less is left of <see cref="NetServerOptions.SendMemory"/>, the less of it one connection may hold: those that take nothing are refused first, and the others go on.</summary>
+    /// <param name="length">How long the message is, in bytes.</param>
+    /// <returns>False also when the connection is closed.</returns>
+    /// <exception cref="InvalidOperationException">The loop is another thread's.</exception>
+    public bool Fits(int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        thread.Check();
+        return loop.Fits(Link, length);
+    }
+
     /// <summary>Copies a message into the queue. It leaves with the next flush. Never waits.</summary>
     /// <param name="message">At most the other side's <see cref="NetLimits.LargestMessage"/>, or that side closes the connection. A client that has not heard from the server's application yet may not be admitted, and keeps to <see cref="NetServerOptions.BeforeLogin"/>'s.</param>
-    /// <returns>False when the connection is closed, or is closed now because <see cref="NetLimits.Queue"/> or <see cref="NetServerOptions.SendMemory"/> has no room for the message.</returns>
+    /// <returns>False when the connection is closed, or is closed now because <see cref="NetLimits.Queue"/> or <see cref="NetServerOptions.SendMemory"/> has no room for the message, which <see cref="Fits"/> says beforehand.</returns>
     /// <exception cref="InvalidOperationException">The loop is another thread's.</exception>
     public bool Append(scoped ReadOnlySpan<byte> message)
     {

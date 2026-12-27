@@ -1,1 +1,2 @@
 #nullable enable
+Tralys.Networking.Connection.Fits(int length) -> bool
