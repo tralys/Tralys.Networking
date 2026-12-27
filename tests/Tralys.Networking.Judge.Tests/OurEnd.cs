@@ -8,6 +8,9 @@ interface IPeer : IDisposable
 {
     int MessagesRead { get; }
 
+    // A client can only be heard at a new address under an id it has not used yet.
+    bool CanMove { get; }
+
     void AppendNext();
 
     void Move(int path, long now);
@@ -56,6 +59,8 @@ sealed class OurEnd : IPeer, IClientSockets
     }
 
     public int MessagesRead { get; private set; }
+
+    public bool CanMove => end.SpareIds > 0;
 
     Route RouteOf(int path) =>
         isServer

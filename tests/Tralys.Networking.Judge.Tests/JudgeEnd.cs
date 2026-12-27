@@ -84,6 +84,8 @@ sealed unsafe class JudgeEnd : IPeer
         }
     }
 
+    public bool CanMove => true;
+
     public int MessagesRead => stream.MessagesRead;
 
     public void AppendNext()

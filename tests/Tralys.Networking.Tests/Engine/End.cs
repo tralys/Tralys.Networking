@@ -104,6 +104,7 @@ sealed class End
     readonly PoisoningPool<Hardware> sendPool = new();
     readonly PoisoningPool<Hardware> receivePool = new();
     readonly PathRules paths;
+    readonly HeldIds held;
 
     public End(EndSetup setup)
     {
@@ -117,11 +118,12 @@ sealed class End
             0,
             NetTiming.GivesUpAfter(setup.IsServer, setup.SilenceLimit)
         );
+        held = new HeldIds(Numbered(setup.FirstIds));
         paths = setup.IsServer
             ? new ServerPaths(setup.First, new IssuedIds(Numbered(FirstIds), Ids), entropy)
             : new ClientPaths(
                 setup.Sockets,
-                new HeldIds(Numbered(setup.FirstIds)),
+                held,
                 silence,
                 setup.First?.Socket ?? 0,
                 false,
@@ -163,6 +165,7 @@ sealed class End
 
     public bool IsServer { get; }
     public CountingIds Ids { get; } = new();
+    public int SpareIds => held.Spare;
     public ulong? ActiveId => paths.IdFor(paths.Active);
 
     public ulong? IdOn(Route route) => paths.IdFor(route);

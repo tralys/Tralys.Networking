@@ -31,7 +31,8 @@ sealed class Link
     readonly PriorityQueue<(int To, int Path, byte[] Packet), (long At, long Order)> onTheWay =
         new();
     readonly long moveAt;
-    readonly long oldPathUntil;
+    readonly long oldPathLasts;
+    long oldPathUntil = Micros.Never;
     int alive;
     long order;
     int packets;
@@ -47,7 +48,7 @@ sealed class Link
         darkUntil = darkFrom + (rng.Between(100, 2_000) * Ms);
         darkTowards = rng.Below(3);
         moveAt = moves ? rng.Between(1_000, 3_000) * Ms : Micros.Never;
-        oldPathUntil = moveAt + (rng.Chance(50) ? 0 : rng.Between(100, 3_000) * Ms);
+        oldPathLasts = rng.Chance(50) ? 0 : rng.Between(100, 3_000) * Ms;
         var limits = rng.Chance(50)
             ? new NetLimits(262_144, 65_536, 2_097_152)
             : new NetLimits(16_384, 8_192, 2_097_152);
@@ -104,9 +105,10 @@ sealed class Link
                 throw new TimeoutException(
                     $"{read[1]} of {messages[0].Length} up, {read[0]} of {messages[1].Length} down"
                 );
-            if (now >= moveAt && alive == 0)
+            if (now >= moveAt && alive == 0 && ends[0].CanMove)
             {
                 alive = 1;
+                oldPathUntil = now + oldPathLasts;
                 ends[0].Move(alive, now);
             }
             while (onTheWay.TryPeek(out var arriving, out var due) && due.At <= now)
@@ -141,7 +143,7 @@ sealed class Link
 
     long NextTime(long now, int[] appended)
     {
-        var next = alive == 0 ? moveAt : Micros.Never;
+        var next = alive == 0 && now < moveAt ? moveAt : Micros.Never;
         if (onTheWay.TryPeek(out _, out var due))
             next = Math.Min(next, due.At);
         for (var i = 0; i < 2; i++)
