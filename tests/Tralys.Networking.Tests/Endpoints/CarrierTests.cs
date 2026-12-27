@@ -24,7 +24,11 @@ public class CarrierTests
         readonly WebSocketListener? listener;
         readonly Guest guest;
 
-        public Session(Carrier carrier, Func<NetServerOptions, NetServerOptions>? change = null)
+        public Session(
+            Carrier carrier,
+            Func<NetServerOptions, NetServerOptions>? change = null,
+            BadNetwork? bad = null
+        )
         {
             Place = new RealPlace(options =>
             {
@@ -42,15 +46,18 @@ public class CarrierTests
                     }
                 );
                 var uri = new Uri($"ws://127.0.0.1:{listener.LocalEndPoint.Port}/");
-                guest = Place.Connect(options => WebSocketClient.Over(options, uri));
+                guest = Place.Connect(options => On(bad, WebSocketClient.Over(options, uri)));
             }
             else
             {
-                guest = Place.Connect();
+                guest = Place.Connect(options => On(bad, options));
             }
             Server = Place.LogIn(guest);
             Server.Admit();
         }
+
+        static NetClientOptions On(BadNetwork? bad, NetClientOptions options) =>
+            bad?.Attach(options) ?? options;
 
         public RealPlace Place { get; }
         public List<Heard> Heard => guest.Heard;
@@ -125,6 +132,79 @@ public class CarrierTests
             .That((session.Place.AtServer[^1].Cause, session.Place.AtServer[^1].Reason))
             .IsEqualTo((DownCause.Local, 7U));
         await Assert.That(session.Client.Append([1]) || session.Server.Append([1])).IsFalse();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Carriers))]
+    [DisplayName(
+        "A bad network delays each way on the real clock, and another thread may change it while messages go through: on $carrier"
+    )]
+    public async Task OnABadNetwork(Carrier carrier)
+    {
+        var path = new SimPath { Delay = TimeSpan.FromMilliseconds(40) };
+        var bad = new BadNetwork(path);
+        using var session = new Session(carrier, bad: bad);
+        var place = session.Place;
+        place.OnServer = one =>
+        {
+            if (one.Kind == ReceivedKind.Message)
+                session.Server.Append(one.Bytes);
+        };
+        session.Client.Append([1]);
+        var echoed = place.Until(() => session.Heard.Has(ReceivedKind.Message));
+        var isOver = false;
+        var changing = Task.Run(() =>
+        {
+            while (!Volatile.Read(ref isOver))
+            {
+                bad.Path = path with { IsUp = carrier == Carrier.Udp };
+                bad.Path = path with { Jitter = path.Delay };
+                bad.Path = path with { Delay = default, BytesPerSecond = 2_000_000 };
+                Thread.Sleep(1);
+            }
+        });
+        var rng = new SimRandom(2);
+        var sent = new List<byte[]> { new byte[] { 1 } };
+        try
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                var message = new byte[1 + rng.Below(4_000)];
+                rng.Fill(message);
+                sent.Add(message);
+                session.Client.Append(message);
+                place.Step();
+            }
+            place.Until(() => session.Heard.Count(ReceivedKind.Message) == sent.Count);
+            session.Client.Close(7, CloseMode.Drain);
+            place.Until(() => place.AtServer.Has(ReceivedKind.Down));
+        }
+        finally
+        {
+            Volatile.Write(ref isOver, true);
+        }
+        await changing;
+
+        await Assert.That(echoed.TotalMilliseconds).IsBetween(80, 1_000);
+        await Assert.That(Matches(session.Heard, sent)).IsTrue();
+        await Assert.That(session.Server.Stats.IsOnUdp).IsEqualTo(carrier == Carrier.Udp);
+        await Assert.That(place.AtServer[^1].Reason).IsEqualTo(7U);
+    }
+
+    [Test]
+    [DisplayName("A client on a bad network hears at once that its server is gone, on $carrier")]
+    [Arguments(Carrier.Tls)]
+    [Arguments(Carrier.WebSocket)]
+    public async Task LosesServerOnABadNetwork(Carrier carrier)
+    {
+        var bad = new BadNetwork(new SimPath { Delay = TimeSpan.FromMilliseconds(40) });
+        using var session = new Session(carrier, bad: bad);
+        session.Place.ServerRuns = session.Place.Receives = session.Place.FlushesAll = false;
+        session.Place.Server.Dispose();
+        var took = session.Place.Until(() => session.Heard.Has(ReceivedKind.Down));
+
+        await Assert.That(session.Heard[^1].Cause).IsEqualTo(DownCause.Lost);
+        await Assert.That(took.TotalSeconds).IsLessThan(2);
     }
 
     [Test]

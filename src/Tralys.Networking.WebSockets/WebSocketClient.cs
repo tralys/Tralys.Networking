@@ -41,6 +41,8 @@ public static class WebSocketClient
     {
         public IUdpPort? OpenUdp(IPAddress source, int bufferBytes) => null;
 
+        public void Check(NetEndpoint server) { }
+
         // Its query may hold a ticket, and what stands before the host a password.
         public string NameOf(NetEndpoint server) =>
             uri.GetComponents(

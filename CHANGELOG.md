@@ -30,6 +30,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   back, and `LowestRoundTrip` and `RoundTripVariation`.
 - `Connection.OfferedUdpPort`: at a server, the UDP port a client was told to try. With `Stats.IsOnUdp` it shows a port that
   nobody gets through to.
+- `BadNetwork`, in `Tralys.Networking.Testing`: delay, jitter, loss, a slow line or none at all for real clients, on their
+  real sockets and clock. It can change while they play, and one serves thousands of clients without a thread for any.
+- `SimPath.BytesPerSecond` and `SimPath.QueueBytes`: a line that passes only so much, and how much may wait for it. With
+  them a simulated connection falls `Behind`. Runs without a rate are the same as before.
 
 ### Changed
 

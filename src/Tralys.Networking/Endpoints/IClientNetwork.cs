@@ -8,6 +8,9 @@ internal interface IClientNetwork
 {
     Task<Dialled> Dial(NetEndpoint server, NetClientOptions options, CancellationToken stop);
 
+    // Throws for one that no dial can reach.
+    void Check(NetEndpoint server) => server.Validate();
+
     // For a log line.
     string NameOf(NetEndpoint server) => $"{server.Host}:{server.Port}";
 

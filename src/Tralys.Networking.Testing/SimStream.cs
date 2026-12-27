@@ -4,14 +4,15 @@ using Tralys.Networking.Links;
 namespace Tralys.Networking.Testing;
 
 // One end of a link that delivers in order. What waits on it goes on right here, on the thread that moves the network.
-sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
+sealed class SimStream(SimNetwork network, SimDevice device, SimLine line, int attachment)
     : ILinkTransport,
         IValueTaskSource<int>
 {
     readonly int mapping = device.Mapping;
     readonly Queue<byte[]> arrived = new();
-    readonly Queue<(long At, int Bytes, Action<SimStream> Arrive)> underWay = new();
+    readonly Queue<Passing> underWay = new();
     ManualResetValueTaskSourceCore<int> reading;
+    TaskCompletionSource? writing;
     Memory<byte> wanted;
     int taken;
     bool isReading;
@@ -20,6 +21,14 @@ sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
     bool isMoving;
     long lastArrival;
     long triesAgainAfter;
+
+    // Without a moment to arrive at for as long as it waits for its turn.
+    sealed class Passing(int bytes, Action<SimStream> arrive)
+    {
+        public int Bytes => bytes;
+        public Action<SimStream> Arrive => arrive;
+        public long? At { get; set; }
+    }
 
     public SimStream? Peer { get; set; }
 
@@ -41,9 +50,21 @@ sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
         using var use = network.Use();
         if (isClosed)
             throw new IOException("the link is closed");
+        var segment = device.Path.BytesPerSecond is null ? bytes.Length : SimNetwork.FullSegment;
+        for (; bytes.Length > segment; bytes = bytes[segment..])
+            Send(bytes[..segment]);
+        Send(bytes);
+        if (line.HasRoom(0))
+            return default;
+        var room = writing = new TaskCompletionSource();
+        line.AwaitRoom(() => room.TrySetResult());
+        return new ValueTask(room.Task);
+    }
+
+    void Send(ReadOnlyMemory<byte> bytes)
+    {
         var sent = bytes.ToArray();
         Pass(sent.Length, peer => peer.Arrive(sent));
-        return default;
     }
 
     public ValueTask EndWritingAsync()
@@ -54,12 +75,18 @@ sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
 
     void Pass(int bytes, Action<SimStream> arrive)
     {
+        var passing = new Passing(bytes, arrive);
+        underWay.Enqueue(passing);
+        line.Enter(bytes, through => LeaveLine(passing, through));
+    }
+
+    void LeaveLine(Passing passing, long through)
+    {
         var arrives =
-            network.Now
+            through
             + SimNetwork.DelayOn(device)
-            + SimNetwork.ResentOn(device, bytes, SimNetwork.FirstWait(device));
-        lastArrival = Math.Max(lastArrival, arrives);
-        underWay.Enqueue((lastArrival, bytes, arrive));
+            + SimNetwork.ResentOn(device, passing.Bytes, SimNetwork.FirstWait(device));
+        passing.At = lastArrival = Math.Max(lastArrival, arrives);
         if (isMoving)
             return;
         isMoving = true;
@@ -81,11 +108,11 @@ sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
             return;
         }
         triesAgainAfter = 0;
-        while (underWay.TryPeek(out var next))
+        while (underWay.TryPeek(out var next) && next.At is { } at)
         {
-            if (next.At > network.Now)
+            if (at > network.Now)
             {
-                network.At(next.At, DeliverDue);
+                network.At(at, DeliverDue);
                 return;
             }
             underWay.Dequeue();
@@ -152,6 +179,7 @@ sealed class SimStream(SimNetwork network, SimDevice device, int attachment)
         isClosed = true;
         DropUnsent();
         Pass(0, peer => peer.End());
+        writing?.TrySetException(new IOException("the link is closed"));
         if (isReading)
         {
             isReading = false;

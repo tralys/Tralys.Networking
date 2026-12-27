@@ -42,6 +42,31 @@ public sealed record SimPath
     /// <summary>Whether anything passes, as it does unless set.</summary>
     public bool IsUp { get; init; } = true;
 
+    /// <summary>How many bytes pass in a second, each way, UDP packets without their headers, and any number unless set. What comes faster waits for its turn.</summary>
+    public int? BytesPerSecond
+    {
+        get;
+        init
+        {
+            if (value is { } perSecond)
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perSecond, nameof(value));
+            field = value;
+        }
+    }
+
+    /// <summary>How many bytes may wait for their turn each way, besides what is being sent, 64 KiB unless set. Counts only with <see cref="BytesPerSecond"/>. A UDP packet that finds no room is lost, and TLS writes no more until there is some.</summary>
+    public int QueueBytes
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = 64 << 10;
+
+    internal long DelayBy(SimRandom random) => Delay.Ticks + random.Below(Jitter.Ticks + 1);
+
     static int Percent(int value, int most = 100)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(value, 0);
@@ -63,13 +88,21 @@ public sealed class SimDevice
 
     internal SimDevice(SimNetwork network, SimPath path, SimRandom random)
     {
-        (this.network, Path, Random) = (network, path, random);
+        (this.network, Random) = (network, random);
+        (Up, Down) = (OpenLine(), OpenLine());
+        Path = path;
         Host = network.NewHost();
     }
 
     internal SimNetwork Network => network;
     internal UInt128 Host { get; private set; }
     internal SimRandom Random { get; }
+
+    // Whatever its clients send and receive shares them.
+    internal SimLine Up { get; private set; }
+    internal SimLine Down { get; private set; }
+
+    SimLine OpenLine() => new(() => network.Now, network.At, () => Path, Random);
 
     // Rises when what was opened before is cut off.
     internal int Attachment { get; private set; }
@@ -78,7 +111,16 @@ public sealed class SimDevice
     internal int Mapping { get; private set; }
 
     /// <summary>What its network is like now. It may change at any time: UDP packets on their way are lost if it is down when they would arrive, and TLS sends its own again.</summary>
-    public SimPath Path { get; set; }
+    public SimPath Path
+    {
+        get;
+        set
+        {
+            field = value;
+            Up.Look();
+            Down.Look();
+        }
+    }
 
     /// <summary>The address others see it at.</summary>
     public IPAddress Address => new NetAddress(Host, 0).ToEndPoint().Address;
@@ -89,6 +131,7 @@ public sealed class SimDevice
     {
         Host = network.NewHost();
         Attachment++;
+        (Up, Down) = (OpenLine(), OpenLine());
         Path = path ?? Path;
     }
 

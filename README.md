@@ -6,7 +6,7 @@ A network transport for games, in managed C#. A server and its clients exchange 
 |---|---|
 | `Tralys.Networking` | Servers and clients |
 | `Tralys.Networking.WebSockets` | .NET clients in a browser, behind a proxy that ends TLS |
-| `Tralys.Networking.Testing` | Whole servers and clients in one test, on a simulated network and clock |
+| `Tralys.Networking.Testing` | Whole servers and clients in one test, on a simulated network and clock, and a bad network for real clients |
 
 Targets `net11.0`. Works trimmed and with NativeAOT.
 
@@ -260,6 +260,28 @@ void Run(TimeSpan duration)
     }
 }
 ```
+
+A `SimPath` with `BytesPerSecond` is a slow line. What comes faster waits for its turn, up to `QueueBytes`, and what finds no room is lost. That is how to have a connection fall `Behind`.
+
+`BadNetwork` puts such a path before a real client, on its real sockets and the real clock, to feel in the game what a player on a bad line does, or to have a load test's bots play over one. The server needs nothing:
+
+```csharp
+var bad = new BadNetwork(new SimPath
+{
+    Delay = TimeSpan.FromMilliseconds(75), // one way: 150 ms there and back
+    LossPercent = 2,
+    BytesPerSecond = 100_000,
+});
+using var client = new NetClient(bad.Attach(new NetClientOptions()));
+
+bad.Path = bad.Path with { IsUp = false }; // at any time, from any thread
+```
+
+- One serves thousands of clients without a thread for any. Call `Attach` for each: every call gives a line of its own, with the whole rate.
+- Attach it last. `WebSocketClient.Over` after it takes its place.
+- UDP packets move on when the client is pumped, so one that is pumped once a frame gets them up to a frame late.
+- On TLS and WebSockets it delays, keeps to the rate and passes nothing while it is down, but it loses nothing, and does not play how loss slows TCP.
+- It does not play a change of address. `SimDevice.Roam` does.
 
 ## More
 

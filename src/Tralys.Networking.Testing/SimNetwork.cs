@@ -19,6 +19,9 @@ public sealed class SimNetwork
     const int SegmentBytes = 1_400;
     internal const int FirstWindow = 10 * SegmentBytes;
 
+    // One byte more would be a second packet's.
+    internal const int FullSegment = SegmentBytes - 1;
+
     readonly TimeProvider time;
     readonly TimeProvider dialTime;
     readonly Func<TimeSpan> stoodStill;
@@ -169,8 +172,7 @@ public sealed class SimNetwork
         public void Dispose() => inUse.Exit();
     }
 
-    internal static long DelayOn(SimDevice device) =>
-        device.Path.Delay.Ticks + device.Random.Below(device.Path.Jitter.Ticks + 1);
+    internal static long DelayOn(SimDevice device) => device.Path.DelayBy(device.Random);
 
     // How long until what TLS sends is through. TCP sends again what was lost after a while, and each time waits twice as long.
     internal static long ResentOn(SimDevice device, int bytes, long firstWait)
@@ -227,30 +229,14 @@ public sealed class SimNetwork
         ((UInt128)0xFFFF << 32) | (uint)((10 << 24) + (nextHost++ << 8) + 1);
 
     // UDP between a device and a server, either way.
-    void Carry(SimDevice device, int attachment, byte[] packet, Action arrive)
+    static void Carry(SimDevice device, SimLine line, int attachment, int bytes, Action arrive)
     {
-        var path = device.Path;
-        if (
-            attachment != device.Attachment
-            || !path.IsUp
-            || !path.PassesUdp
-            || packet.Length > path.LargestPacket
-            || device.Random.Below(100) < path.LossPercent
-        )
-            return;
-        for (
-            var copies = device.Random.Below(100) < path.TwicePercent ? 2 : 1;
-            copies > 0;
-            copies--
-        )
-            At(
-                Now + DelayOn(device),
+        if (attachment == device.Attachment)
+            line.Carry(
+                bytes,
                 () =>
                 {
-                    if (
-                        attachment == device.Attachment
-                        && device.Path is { IsUp: true, PassesUdp: true }
-                    )
+                    if (attachment == device.Attachment)
                         arrive();
                 }
             );
@@ -364,8 +350,8 @@ public sealed class SimNetwork
         public bool TryTakeIn(SimDevice device, int attachment, out SimStream near)
         {
             var (client, server) = (
-                new SimStream(network, device, attachment),
-                new SimStream(network, device, attachment)
+                new SimStream(network, device, device.Up, attachment),
+                new SimStream(network, device, device.Down, attachment)
             );
             (client.Peer, server.Peer, near) = (server, client, client);
             var address = new NetAddress(device.Host, (ushort)network.NextPort(device.Host));
@@ -463,10 +449,11 @@ public sealed class SimNetwork
         protected override void SendOne(byte[] packet, NetAddress target)
         {
             if (Network.devicePorts.TryGetValue(target, out var port) && port.IsShown)
-                Network.Carry(
+                Carry(
                     port.Device,
+                    port.Device.Down,
                     port.Attachment,
-                    packet,
+                    packet.Length,
                     () => port.Arrive(packet, self)
                 );
         }
@@ -491,10 +478,11 @@ public sealed class SimNetwork
         protected override void SendOne(byte[] packet, NetAddress target)
         {
             var from = Show();
-            Network.Carry(
+            Carry(
                 device,
+                device.Up,
                 Attachment,
-                packet,
+                packet.Length,
                 () =>
                 {
                     if (Network.serverPorts.TryGetValue(target.Port, out var server))

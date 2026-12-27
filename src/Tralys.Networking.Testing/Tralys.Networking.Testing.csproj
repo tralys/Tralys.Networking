@@ -3,7 +3,7 @@
     <IsAotCompatible>true</IsAotCompatible>
     <NoWarn>$(NoWarn.Replace('CS1591', ''))</NoWarn>
     <IsPackable>true</IsPackable>
-    <Description>A simulated network for Tralys.Networking: whole servers and clients in one process, on a clock that moves only when the test says so.</Description>
+    <Description>A simulated network for Tralys.Networking: whole servers and clients in one process, on a clock that moves only when the test says so. And a bad network for real clients.</Description>
   </PropertyGroup>
 
   <ItemGroup>
