@@ -14,13 +14,14 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 4.2, 4.6 | Credit is given without waiting to be asked | `EngineTests.Credit` |
 | 4.4 | Flow control state lasts as long as the direction | `EngineTests.CreditWhileDraining` |
 | 4.6, 19.11 | A stream past the limit closes with STREAM_LIMIT_ERROR | `EngineTests.Hostile`, `EngineTests.HostileToClient` |
-| 5.1 | An id tells an observer nothing and is issued once | Reviewed, not tested: ids are drawn from the system's generator, and one that is taken is drawn again |
+| 5.1 | An id tells an observer nothing and is issued once | Reviewed, not tested: 6 bytes are drawn from the system's generator, and one that is taken is drawn again. The other 2 are AES of those, and look as random to whoever has no key |
 | 5.1 | An address without ids serves one connection | `ClientMoveTests.Moves`: each path opens a socket, and only its own connection holds it |
 | 5.1.1 | Sequence numbers rise by 1 | `LimitTests.RetiredId` |
 | 5.1.1 | An issued id is accepted until retired | `RoamingTests.Ids` |
 | 5.1.1 | Never more ids than the peer's limit; more than ours closes with CONNECTION_ID_LIMIT_ERROR | `LimitTests.HostileIdsToClient`, `ClientMoveTests.RetiredWhileSearching` |
 | 5.1.2, 19.15 | A raised Retire Prior To retires the older ids; one that does not rise is ignored | `LimitTests.RetirePriorTo`, `LimitTests.LowerRetirePriorTo` |
 | 5.2 | A bad packet changes nothing or closes the connection | `EngineTests.Hostile` |
+| 5.2.3, 21.11 | Nobody gets a reset for an id that may be in use | `ResetTests.NoOracle` for all ports of one server. That two servers do not share a key is the application's to see to, and `NetServerOptions.ResetKey` says so |
 | 8, 8.2.2, 9.3, 9.3.1 | An unproven address gets at most 3 times what it sent | `ServerMoveTests.Amplification` |
 | 8.2.1 | Challenge data is unpredictable | `LimitTests.DrawnChallenges` |
 | 8.2.1, 8.2.2 | Challenges and responses are padded to 1,200 B unless the 3 times limit forbids it | `RoamingTests.SmallPath`, `ClientMoveTests.AnswersOnTheActivePath`, `ServerMoveTests.Amplification` |
@@ -41,6 +42,14 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 | 10.2.1 | A closing endpoint answers at most 3 times what it gets | `ClosingTests.ClosedSessionAnswers`: each answer is smaller than three of the packets it answers |
 | 10.2.2 | A draining endpoint sends nothing, but one CONNECTION_CLOSE before it begins | `EngineTests.PeerCloses` |
 | 10.2.3, 11.1 | A fatal error is told in CONNECTION_CLOSE | `EngineTests.Hostile` for the peer's, `EndpointTests.TellsItsFault` for our own |
+| 10.3 | A reset has the form of a short-header packet, and is random but for its token | `ResetTests.Limits`, `JudgeTests.Resets` |
+| 10.3 | A packet that ends in the token is a reset, whatever its header | `ClientMoveTests.IsReset` |
+| 10.3, 10.3.3 | A reset is smaller than what it answers, and a packet too small to be one gets none | `ResetTests.Sizes` |
+| 10.3.1 | Only the token of an id in use counts, and only where it is used | `ClientMoveTests.IsNoReset` |
+| 10.3.1 | Comparing tells nothing of the token | Reviewed, not tested: it takes the same time whatever differs |
+| 10.3.1 | After a reset nothing is sent | `ClientMoveTests.IsReset`, `ClientMoveTests.GoodbyeToNobody` |
+| 10.3.2 | A token is hard to guess, is one id's alone, and is found again from the id and the key | `ResetTests.Restarts`, `ResetTests.LaterIds`. An id is not used again: reviewed, not tested. After a billion ids under one key a new one is an old one with a chance of 1 in 280,000 |
+| 11 | No reset where a frame could still be sent | `SimTests.MissedGoodbye`: what is left of a closed session answers with its close |
 | 12.3 | Packet numbers rise and are never reused | `EngineTests.EverySeed`, `PacketTests.NothingIsUsedTwice` |
 | 12.3 | A number is processed once, judged after decryption | `PacketTests.Refuses` |
 | 12.4 | An empty packet closes with PROTOCOL_VIOLATION | `EngineTests.Hostile` |
@@ -78,11 +87,10 @@ Every MUST, MUST NOT, SHALL and REQUIRED of the standards [protocol.md](protocol
 |---|---|
 | 2.1, 3.2, 3.3, 3.5, 4.5, 4.6 and 19.11 on MAX_STREAMS, 11.2, 19.4, 19.5, 19.14 | One stream that never ends and is never reset. RESET_STREAM, STOP_SENDING and the stream-count frames close with PROTOCOL_VIOLATION |
 | 5.2.1, 5.2.2, 6.1, 6.2 | One version. The prologue carries ours; long headers are dropped |
-| 5.2.3, 10.3, 10.3.1, 10.3.2, 10.3.3, 11, 21.11 | No stateless reset. After a server crash a client waits 20 s |
 | 7, 7.2, 7.3, 7.4, 7.4.1, 7.4.2, 7.5, 18.2, 19.6 | No QUIC handshake. protocol.md §3 and §4.5 fix the values. QMux brings 7.4 back on TLS, below |
 | 8.1, 8.1.1, 8.1.2, 8.1.3, 8.1.4, 19.7 | No Retry and no tokens: the address is proven by PATH_CHALLENGE |
 | 9.6.1, 9.6.2, 9.6.3, 21.5.3 | No preferred address |
-| 10.1 | No negotiated idle timeout. M5 replaces it, and its 15 s is over three PTOs up to a 1.5 s round trip |
+| 10.1 | No negotiated idle timeout. M5 replaces it. Its usual 15 s is over three PTOs up to a 1.5 s round trip, and the least it can be set to, 10 s, up to 1 s |
 | 10.2.3, conversion to 0x1c | Applies to Initial and Handshake packets, which do not exist here |
 | 12.2 | Coalescing is for long headers. A short-header packet fills its datagram |
 | 12.5, 13.2.6 | One packet number space |
@@ -118,7 +126,7 @@ Left out:
 | 5.3 on cipher suites, 5.4.1, 6.6 on defining limits, 9.4 | One fixed cipher suite, nothing negotiated |
 | 5.6, 9.2 | No 0-RTT |
 | 6, 6.1, 6.2, 6.3, 6.4 | No key update. A packet with key phase 1 does not verify and is dropped |
-| 6.6 on stateless reset | No stateless reset. The close frame is repeated until it is answered, and for 10 s to a peer that still sends (C3) |
+| 6.6 on stateless reset | At the limit the close frame is repeated until it is answered, and to a peer that still sends (C3). Resets come only once nothing is left of the session |
 
 ## RFC 9002
 

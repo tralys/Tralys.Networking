@@ -76,6 +76,22 @@ public class RoamingTests
     }
 
     [Test]
+    [DisplayName(
+        "M5: the least limit a server may set, 10 s, leaves a session time to find another network at a round trip of 1.3 s, at which it is silent as late as it can be"
+    )]
+    public async Task LeastLimit()
+    {
+        for (var seed = 1UL; seed <= Seeds; seed++)
+        {
+            var world = new RoamingWorld(Wifi(1_300 * Ms), seed, silenceLimit: 10 * Second);
+            world.Clock.RunUntil((20 * Second) + ((long)seed * 17 * Ms));
+            world.Device = Mobile(1_300 * Ms);
+
+            await Assert.That(world.RunUntilSettled(18 * Second)).IsNotNull();
+        }
+    }
+
+    [Test]
     [DisplayName("M2: a device that reports the change does not wait for silence")]
     public async Task Reported()
     {

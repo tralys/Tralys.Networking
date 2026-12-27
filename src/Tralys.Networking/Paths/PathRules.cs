@@ -22,7 +22,6 @@ internal readonly record struct ProbingPacket(
 [FramePath]
 internal abstract class PathRules(EntropySource entropy)
 {
-    protected const int ResetTokenSize = 16;
     const int MostResponses = 8;
 
     protected ChallengeBook Challenges { get; } = new(entropy);
@@ -36,6 +35,8 @@ internal abstract class PathRules(EntropySource entropy)
     public virtual bool TryEndDial() => false;
 
     public virtual ulong? IdFor(Route route) => null;
+
+    public virtual bool IsReset(Route from, ReadOnlySpan<byte> packet) => false;
 
     public abstract long Deadline(long smoothed);
 
@@ -91,12 +92,16 @@ internal abstract class PathRules(EntropySource entropy)
             || !reader.TryRead(1, out var length)
             || length[0] is 0 or > 20
             || !reader.TryRead(length[0], out var value)
-            || !reader.TryRead(ResetTokenSize, out _)
+            || !reader.TryRead(StatelessReset.TokenSize, out var token)
         )
             return CloseCode.FrameEncoding;
         if (value.Length != ShortPacket.IdSize)
             return CloseCode.ProtocolViolation;
-        var id = new PathId(sequence, BinaryPrimitives.ReadUInt64BigEndian(value));
+        var id = new PathId(
+            sequence,
+            BinaryPrimitives.ReadUInt64BigEndian(value),
+            BinaryPrimitives.ReadUInt128BigEndian(token)
+        );
         return OnNewId(id, retirePriorTo, now);
     }
 

@@ -14,7 +14,12 @@ sealed class RecordEnd
     readonly PoisoningPool<Hardware> sendPool = new();
     readonly PoisoningPool<Hardware> receivePool = new();
 
-    public RecordEnd(bool isServer, NetLimits? limits = null, int slots = 64)
+    public RecordEnd(
+        bool isServer,
+        NetLimits? limits = null,
+        int slots = 64,
+        long silenceLimit = 15 * Micros.Second
+    )
     {
         loop = new LoopSide<Hardware>(1, slots, 1 << 18, sendPool);
         Link = new Link<Hardware>(0, loop.Lanes[0], Limits.Queue);
@@ -26,6 +31,7 @@ sealed class RecordEnd
                 Limits = limits ?? Limits,
                 AdmittedLimits = limits ?? Limits,
                 Pool = receivePool,
+                SilenceLimit = silenceLimit,
             }
         );
     }

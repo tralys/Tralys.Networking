@@ -1,29 +1,34 @@
 namespace Tralys.Networking;
 
-/// <summary>How long the library waits before it gives up. Not settings, since each side relies on the other's.</summary>
+/// <summary>How long the library waits where nobody can set it. What a server sets is <see cref="NetServerOptions.SilenceLimit"/>.</summary>
 public static class NetTiming
 {
     internal const long LoginMicros = 15 * Micros.Second;
-    internal const long ClientSilenceMicros = 20 * Micros.Second;
-    internal const long ServerSilenceMicros = 15 * Micros.Second;
-    const long ShortestSilence = 2 * Micros.Second;
+
+    // Silent only after the longest there is, a session still has the one and a half round trips a move takes, of 1.3 s each.
+    const long LeastSilenceLimit = LongestSilence + (2 * Micros.Second);
+    const long MostSilenceLimit = 24 * 3_600 * Micros.Second;
+    internal const long ClientWaitsLonger = 5 * Micros.Second;
+    internal const long ShortestSilence = 2 * Micros.Second;
     const long LongestSilence = 8 * Micros.Second;
     const int SilentRoundTrips = 6;
+    const int RepeatsPerSilence = 80;
 
-    internal static long SilenceOf(bool isServer) =>
-        isServer ? ServerSilenceMicros : ClientSilenceMicros;
+    internal static bool IsSilenceLimit(long limit) =>
+        limit is >= LeastSilenceLimit and <= MostSilenceLimit;
+
+    internal static long GivesUpAfter(bool isServer, long silenceLimit) =>
+        isServer ? silenceLimit : silenceLimit + ClientWaitsLonger;
+
+    // At a steady pace a silence of hours would end for the packets sent in it, long before its limit.
+    internal static long RepeatsAfter(long shortest, long lasted) =>
+        Math.Max(shortest, lasted / RepeatsPerSilence);
 
     internal static long SilentAfter(long roundTrip, int roundTrips = SilentRoundTrips) =>
         Math.Clamp(roundTrips * roundTrip, ShortestSilence, LongestSilence);
 
     /// <summary>The longest a client's login takes. By then its connection is Up or Down.</summary>
     public static TimeSpan Login { get; } = TimeSpan.FromMicroseconds(LoginMicros);
-
-    /// <summary>How long a client hears nothing before its connection is Down. Longer than a server waits, so that the server has let go by the time the client logs in again. A client whose machine slept for longer than <see cref="ServerSilence"/> is Down within seconds of waking, unless the server still answers.</summary>
-    public static TimeSpan ClientSilence { get; } = TimeSpan.FromMicroseconds(ClientSilenceMicros);
-
-    /// <summary>How long a server hears nothing before its connection is Down.</summary>
-    public static TimeSpan ServerSilence { get; } = TimeSpan.FromMicroseconds(ServerSilenceMicros);
 
     /// <summary>How long something sent over UDP goes unacknowledged before <see cref="Connection.IsSilent"/> says so: six round trips, at least two seconds and at most eight.</summary>
     /// <param name="roundTrip">The smoothed round trip, as in <see cref="LinkStats.RoundTrip"/>.</param>

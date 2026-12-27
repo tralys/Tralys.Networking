@@ -1,6 +1,6 @@
 # Protocol
 
-How two Tralys.Networking endpoints talk, version 1. [threat-model.md](threat-model.md) says what it defends against, and [conformance.md](conformance.md) lists every requirement of the standards used here, with the test that holds it or the reason it is left out.
+How two Tralys.Networking endpoints talk, version 2. [threat-model.md](threat-model.md) says what it defends against, and [conformance.md](conformance.md) lists every requirement of the standards used here, with the test that holds it or the reason it is left out.
 
 ## 1. What it is
 
@@ -32,8 +32,6 @@ TLS over TCP hands both ends their UDP keys, because .NET cannot run QUIC's own 
 - A login takes four round trips after those of TCP and TLS.
 - The keys pass through application memory (§3.3).
 
-That there is no stateless reset is a choice of its own. A server that has restarted could tell its old clients so only with a key that outlives the process, for the application to keep, and with a token in Welcome for each id. Without that, clients of a server process that dies wait out the 20 s of M5.
-
 ## 2. Terms
 
 - **i** is a QUIC variable-length integer (RFC 9000 §16). **u8, u16, u32, u64** are fixed-size and big-endian.
@@ -62,13 +60,14 @@ A receiver closes the link without an answer when the magic, format or kind is u
 | Message | From | Body limit | Fields in order |
 |---|---|---|---|
 | Hello | Client | 4,096 B | version `u16` · receive window `u32` · build id: length `u16`, UTF-8, at most 64 B · fingerprint count `u8`, at most 8, each `u64` · application bytes: length `u16`, bytes |
-| Welcome | Server | 256 B | version `u16` · receive window `u32` · UDP port `u16` · only when the port is not 0: 21 connection ids of 8 B · client secret 32 B · server secret 32 B |
+| Welcome | Server | 1,024 B | version `u16` · receive window `u32` · silence limit `u32`, in milliseconds · UDP port `u16` · only when the port is not 0: 21 times a connection id of 8 B and its reset token of 16 B · client secret 32 B · server secret 32 B |
 | Refuse | Server | 1,024 B | reason `u32` · text: length `u16`, UTF-8, at most 512 B |
 | Choice | Client | 1 B | 1 UDP, 2 TLS |
 | Started | Server | 0 B | |
 
 - **Version and fingerprints** have to equal the server's, the fingerprints in the same order, or it refuses with `Outdated`. Fingerprints are the application's schema hashes.
 - **Receive windows** are each side's own, and apply on UDP. On TLS and WebSocket the QMux transport parameters state them (§9.1). A server's is the one before login. Once the application admits the client, MAX_STREAM_DATA raises it.
+- **The silence limit** is the server's (M5). A client closes the link when it is less than 10 s or more than 24 h.
 - **The client secret** protects packets the client sends, **the server secret** those the server sends.
 - Over WebSocket the UDP port is always 0.
 
@@ -159,24 +158,48 @@ Nothing negotiates these on UDP, so both ends fix them:
 | `ack_delay_exponent`, `max_ack_delay` | 3, 25 ms |
 | `active_connection_id_limit` | 21 |
 | `max_idle_timeout` | None. M5 replaces it |
+| `stateless_reset_token` | In Welcome, one with each id (§4.7) |
 | `disable_active_migration` | Not set |
 
 ### 4.6 Connection ids
 
-- Ids are 8 bytes from the system generator, unique among the live connections of one UDP port. The 21 in Welcome have sequence numbers 0 to 20.
+- Ids are 8 bytes, unique among the live connections of one UDP port: 6 from the system generator, and 2 by which only the server can tell its own from made-up ones (§4.7). A client takes them as they are. The 21 in Welcome have sequence numbers 0 to 20.
 - A client uses a new id for each new path (RFC 9000 §9.5) and retires the old one once the move is settled. Each socket is bound to the address the device had when it was opened: left open to any, it would go on from the next network under the same id.
-- The server replaces each retired id with a NEW_CONNECTION_ID, so 21 stay available. A silent client gets no replacements, and 20 beside the one in use last the 20 s of M5 at the one socket a second that M2 allows.
-- That frame's stateless reset token is 16 random bytes and never used.
+- The server replaces each retired id with a NEW_CONNECTION_ID, so 21 stay available. A silent client gets no replacements. The 20 beside the one in use last 20 s at the one socket a second that M2 allows, and longer as M2 spaces them.
+
+### 4.7 Stateless reset
+
+A server that restarted knows none of its clients' ids. With a key that outlived it, it tells them so at once (RFC 9000 §10.3), where otherwise they would wait out M5.
+
+```
+Reset, from server to client
+  1  flags      0 1, then 6 random bits
+  n  random     at least 11 bytes
+ 16  token      of the id in the packet it answers
+```
+
+- **The id key** of a UDP port is HKDF-SHA-256 (RFC 5869) of the application's reset key, 32 bytes or more, without salt, with the info `tralys reset` and the port as `u16`.
+- **The proof** in an id is its last 2 bytes: those of AES-128-ECB under the id key of a block that holds the 6 random bytes, 9 zero bytes and a 1. Whoever makes ids up is right once in 65,536 times.
+- **The token** of an id is AES-128-ECB under the id key of the id and 8 zero bytes.
+  - No two ids have the same token.
+  - Each port has a key of its own, since no worker knows the ids of another. One that told their tokens would let whoever sees a client's id end its session (RFC 9000 §21.11). A second server with the same key and port does just that, so **each server needs a key of its own.** The library cannot see that it has one.
+  - Without a reset key the id key comes from bytes that are drawn at the start and never told, and no reset is ever sent.
+- **A server answers** a short-header packet of 29 to 1,200 bytes whose id has the proof and yet nobody there has it: not a session, nor what is left of a closed one (C3). The reset is one byte shorter than that packet, and 42 bytes at most. H9 limits how many are sent.
+- **A client compares** the last 16 bytes of every packet from its server with the token of the id it uses on that socket, in constant time and before it tries to decrypt. The tokens of other ids count for nothing: once an id is retired, anybody can have its token. When they are equal the session is over. Its application hears `Forgotten`, and nothing is sent any more.
+- **It ends whatever the client is doing:** a login after Welcome, a Drain, or the goodbyes of C3. On TLS and WebSocket the link's own end says the same.
 
 ## 5. Silence and moving
 
 - **M1. Silence** is the time since the peer last acknowledged a packet that was not probing and was sent on the path in use, counted from the first ack-needing packet sent after it. The limit is 6 smoothed round trips, at least 2 s and at most 8 s.
-  - A PING goes out one second after the last such ack, and every 250 ms from then until the next. While other packets are in flight it does not restart the PTO. An idle connection sends 2 to 5 small packets a second each way.
+  - A PING goes out one second after the last such ack, and every 250 ms from then until the next, or after an 80th of the time the silence has lasted where that is longer: from 20 s on. While other packets are in flight it does not restart the PTO. An idle connection sends 2 to 5 small packets a second each way.
   - The PING leaves though the window is full, which RFC 9002 §7 allows only on a timeout: without it a sender with a full window could not tell a slow link from a dead one.
 - **M2. The client looks for a path** once silent, or at once when the device reports a network change. After such a report, an ack of anything sent before it does not end the silence.
   - The system's own word counts as a report: that it took the socket in use away, as iOS does with a suspended app's, or that it will not send from there for want of a route or of the address. No packet or ICMP message sent to the socket can bring either.
-  - It opens a new socket and sends a PATH_CHALLENGE every 250 ms. RFC 9000 §9.4 wants these no closer than a PTO, which is a second on a new path. We depart from that: the packets are few, go only to our own server, and find a way sooner under loss.
-  - Without an answer it opens another after 1 s, 1 s, then every 2 s, and at once on a further report, though never two within a second. With one to three spare ids left it spaces them to last until M5 gives up. Sockets alternate between IPv4 and IPv6, skipping one the server has no address in or the device no route for. The last four stay readable.
+  - It opens a new socket and sends a PATH_CHALLENGE as often as M1 sends a PING. RFC 9000 §9.4 wants these no closer than a PTO, which is a second on a new path. We depart from that: the packets are few, go only to our own server, and find a way sooner under loss.
+  - Without an answer it opens another after 1 s, 1 s, then every 2 s. Once the spare ids would not last at that pace until the server gives up, it waits for as long as it has looked already, or longer where not even that would do.
+  - A further report opens one at once, though never two within a second, if the ids left after it still last: one every 2 s, or one each time the search has lasted half as long again. Otherwise it waits from the last socket that a report was given, by the factor that makes them last. The last id is kept for the last seconds. So a device that reports without end does not run out, and finds a network that is back before it has looked for half as long again, or for twice as long at a limit of a day.
+  - After a socket for a report the PATH_CHALLENGEs go out every 250 ms for 20 s, however long the silence has lasted.
+  - Sockets alternate between IPv4 and IPv6, skipping one the server has no address in or the device no route for. The last four stay readable.
   - The first path that answers wins. The client moves there by sending a packet that is not probing: a PING that also carries a PATH_CHALLENGE, repeated every 250 ms until silence ends. How long the winning challenge took is the new path's first round-trip estimate (RFC 9002 §6.2.2 allows it).
   - When silence has not ended 4 round trips after the win, at least 2 s and at most 8 s, it starts looking again.
   - A device may report only that some address or route has come or gone, which IPv6 addresses do all day on an IPv4 session. That is a network change only if the session is silent, or the device would send to the server from another address than the socket in use is bound to.
@@ -187,9 +210,11 @@ Nothing negotiates these on UDP, so both ends fix them:
   - The server remembers eight addresses. For a ninth it lets go of the one heard longest ago, never of the one in use, the newest or the one where the current id was first accepted.
   - **A copy gives an attacker away.** A client uses each id on one path only. When a second copy of the highest-numbered packet arrives from the address where its id was first accepted, and that one is proven, the server goes back and accepts no other address for that id. A copy from anywhere else, or one that comes late, changes nothing.
 - **M4.** An address that has not answered a challenge is sent at most 3 times the bytes received from it. This overrides every other rule, closing included.
-- **M5.** The server ends a session 15 s after silence starts, the client gives up after 20 s, so that the server has let go before the client logs in again. An ack of a packet that had none yet and was not probing, on whichever path it was sent, starts both again, and so does a move to an address that has answered. A session also ends with 8,192 packets sent since the newest one acknowledged.
-- **M6. A pause of the process is not silence.** After one, the socket is read before a timer is judged, and only its first 250 ms count. The answer to something sent before a pause gives no round-trip sample, except at an end that is paused so often that it gets nothing better.
-  - **A client that slept goes by the calendar,** on every carrier, since its own clock may have stood still while the server let go by M5. Before each read it reckons by the calendar how long ago the newest thing the server has answered was sent. When that is over 15 s, and over 1 s more than its own clock counted, the server has 3 s to answer something sent from then on: with an ack, or the answer to a challenge or a QX_PING. Without one the session ends as in M5 as soon as it is silent. A calendar that somebody has set looks the same, and ends no session whose server answers.
+- **M5.** The server ends a session once silence has lasted for its limit, 15 s unless the application sets another. The client learns the limit in Welcome and gives up 5 s later, so that the server has let go before the client logs in again. An ack of a packet that had none yet and was not probing, on whichever path it was sent, starts both again, and so does a move to an address that has answered. A session also ends with 8,192 packets sent since the newest one acknowledged.
+  - **The least is 10 s.** A session is silent after 8 s at the latest, at a round trip of 1.3 s, and to move from there takes one and a half of those. Simulated, all find another network at 1.3 s, and at 1.4 s none does.
+  - **The most is 24 h,** for a debugger that holds one side over lunch or overnight. A silence of a day takes a client 1,600 packets and a server half of that, so the 8,192 do not cut it short.
+- **M6. A pause of the process is not silence.** After one, the socket is read before a timer is judged, and only its first 250 ms count. The answer to something sent before a pause gives no round-trip sample, except at an end that is paused so often that it gets nothing better. Nor does the answer to anything sent before a silence of 2 s or more was over, since it may have waited for as long as the other side was held, unless three silences in a row have brought nothing better.
+  - **A client that slept goes by the calendar,** on every carrier, since its own clock may have stood still while the server let go by M5. Before each read it reckons by the calendar how long ago the newest thing the server has answered was sent. When that is over the server's limit, and over 1 s more than its own clock counted, the server has 3 s to answer something sent from then on: with an ack, or the answer to a challenge or a QX_PING. Without one the session ends as in M5 as soon as it is silent. A calendar that somebody has set looks the same, and ends no session whose server answers.
 - **M7.** IPv4 and IPv6 are equal. An IPv4 player on an IPv6 socket is reported by the plain IPv4 address. A client drops what comes from another address than it sent to. A server socket bound to every address cannot promise the right one where the host has several of one family, so such a server names the one it uses, at most one of each family. It then has a socket for each family, on the same port.
 - **M8.** After a move, every ack-needing packet is padded to 1,200 bytes until one of that size is acknowledged. The same holds once packets have been lost for M1's limit, or 3 round trips if that is longer, with none as large as the largest of them acknowledged. A path that carries only smaller ones is then silent by M1. While packets have to be full, a PING waits for room in the window as data does, until the session is silent.
   - A server that is silent while its packets have to be full sends no small ones either, as RFC 9000 §14.2 demands: its acks go along with the next full PING. Only a client can look for another path (M2), and one that went on being acknowledged in small packets never would.
@@ -266,8 +291,8 @@ The prologue stands in for ALPN, as QMux §8.1 permits.
 ### 9.2 Our rules
 
 - **T1.** A write holds at most 16 KiB, in whole records. One write is in progress at a time.
-- **T2.** A QX_PING goes out with stream bytes when none is unanswered, after every 16 KiB handed over, and at least every second. Its answer proves that everything before it arrived. At most 128 KiB may be unproven. A receiver must answer the newest ping, and only that one: QMux permits an answer, requiring it is ours.
-- **T3. Silence** starts when nothing has arrived for 1 s. The limit is the larger of 2 s and 4 lowest round trips, at most 8 s. M5's 15 s and 20 s count from the same start.
+- **T2.** A QX_PING goes out with stream bytes when none is unanswered, after every 16 KiB handed over, and at least every second. In a silence that second becomes an 80th of the time it has lasted, where that is longer, but never more than 30 s: many a proxy closes a link that has been quiet for a minute. Its answer proves that everything before it arrived. At most 128 KiB may be unproven. A receiver must answer the newest ping, and only that one: QMux permits an answer, requiring it is ours.
+- **T3. Silence** starts when nothing has arrived for 1 s. The limit is the larger of 2 s and 4 lowest round trips, at most 8 s. M5's limits count from the same start.
 - **T4.** A failed write stops writing only. The read side decides how the session ended. A stream that ends without CONNECTION_CLOSE is reported as lost.
 - **T5.** The closer half-closes after its last write completes. On macOS and iOS it ends TCP alone, without TLS's close_notify, after which their TLS would read nothing. By T4 nobody takes that for a goodbye. It then reads until the peer ends, until 10 s pass without a byte, counted from the close at the earliest, or 30 s in all.
 
@@ -275,7 +300,7 @@ The prologue stands in for ALPN, as QMux §8.1 permits.
 
 - **C1.** *Abort* sends CONNECTION_CLOSE at once. *Drain* first sends everything appended and closes when it is acknowledged, or written out on TLS and WebSocket. There the closer is Down only once the other side has ended the link too, or what it still carries would be lost. A Drain becomes an Abort after 10 s, counted from the end of the login when that comes later. A client that drains before its login is through goes on logging in when it has appended something, and ends at once when it has not.
 - **C2.** The first reason wins. Receiving a close stops one's own Drain.
-- **C3. A goodbye is confirmed.** On UDP whoever receives a CONNECTION_CLOSE answers it once with one of its own, where it came from, 0x1c with NO_ERROR, as RFC 9000 §10.2.2 permits, and is done. The closer keeps a small record with only the keys, the packet counter and the close frame. It says the same again after a PTO without an answer, four times in all, and to late packets for 10 s, one for each of the 1st, 2nd, 4th, 8th that verifies, within M4. The answer ends the record at once. Nobody is told on a path that never answered. A session that ended in silence tells only a client that comes back within the 10 s.
+- **C3. A goodbye is confirmed.** On UDP whoever receives a CONNECTION_CLOSE answers it once with one of its own, where it came from, 0x1c with NO_ERROR, as RFC 9000 §10.2.2 permits, and is done. The closer keeps a small record with only the keys, the packet counter and the close frame. It says the same again after a PTO without an answer, four times in all, and to late packets for 10 s, one for each of the 1st, 2nd, 4th, 8th that verifies, within M4. A server's record answers for as long as its limit in M5 and 10 s more: a client that was cut off looks for it for 5 s more than that limit, counted from a packet of its own. Such a record takes 27 KB and holds one of H4's places, so there are 4,096 at most, 16 from one address, and the oldest makes room for whoever comes. The answer ends the record at once, and so does a reset. Nobody is told on a path that never answered. A session that ended in silence tells only a client that comes back within 10 s.
 - **C4.** A session whose unacknowledged and unsent bytes pass its cap is aborted with `Overflow`.
 
 An application's reason travels in CONNECTION_CLOSE 0x1d as its error code. The library's own reasons use 0x1c with RFC 9000 §20.1's codes, or these in 0x1d:
@@ -296,14 +321,14 @@ An application may not use a code from 0xFFFF0000 up.
 
 An address means one IPv4 address or one IPv6 /64. A network means a /24 or a /48.
 
-- **H1.** For each packet: parse, find the id, verify, then check the replay window of 8,192 numbers and move it. Checking the number first would tell an observer, by its speed, whether it had been seen (RFC 9001 §9.5). An unknown id or a packet that does not verify is never answered, not even by what is left of a closed session, and costs its sender no budget.
+- **H1.** For each packet: parse, find the id, verify, then check the replay window of 8,192 numbers and move it. Checking the number first would tell an observer, by its speed, whether it had been seen (RFC 9001 §9.5). A packet that does not verify is never answered, not even by what is left of a closed session, and costs its sender no budget. One for an unknown id gets a reset at most (H9), and for a made-up one not even that.
 - **H2** is in §4.3.
 - **H3.** A connection may send 4,000 packets a second, burst 8,000. What goes beyond is dropped.
   - Every 16 frames in a packet count as another one. A PATH_CHALLENGE counts as 512 frames, and 4 messages, 8 ranges that an ACK names, or 16 of our packets that it has us look through as one each. Of the challenges that wait at the same time eight are answered, where RFC 9000 §8.2.2 wants an answer to each: an answer is 1,200 bytes long.
   - TLS and a WebSocket can drop nothing, so a link that is past the limit is not read until it is back within it. Messages count there as above.
   - What such a link carries beside our bytes has a limit of its own: the headers of records and frames, a WebSocket's pings, TLS messages such as key updates. After the first 32 KiB, a TLS record that is still incomplete among them, it is read at 128 KiB a second, however many bytes of ours come between: on TLS that is some 5,000 records, or flushes, a second. That only slows a link down and never ends it.
 - **H4.** Everybody not logged in shares one pool of places, 4,096 by default, of which 1,024 may be held by those who have not said Hello.
-  - Its first half is open to whoever comes. Once that is taken, an address and a network have limits of their own, 16 and 256 by default, and 16 and 128 before Hello. Whoever is past one makes room for the newcomer, one for one.
+  - Its first half is open to whoever comes, and sessions that are over take nothing of it. Once that is taken, an address and a network have limits of their own, 16 and 256 by default, and 16 and 128 before Hello. Whoever is past one makes room for the newcomer, one for one.
   - Room is made, at once and without a goodbye, by the first of these there is: one that is over and only lingers (T5, C3), the one that ended first; one that has sent nothing, oldest first; the one kept waiting longest for its next byte, or once through TLS for its next whole record, if over 4 s, which is more than a client that tries UDP takes to choose (S3). That is counted by the clock of the worker that reads it, up to when it last looked: a pause of the process is no waiting (M6). Without any the newcomer is refused. A server with no connection to spare does the same.
   - A session that had logged in takes a place again once it is over.
   - A WebSocket behind a proxy that names the client counts from its request. Until then it has one of a fixed number of places, given out by the same rule.
@@ -315,6 +340,9 @@ An address means one IPv4 address or one IPv6 /64. A network means a /24 or a /4
   - A certificate has to lead to one of the client's roots and name the host it dialled. Revocation is not checked, and nothing a certificate names is fetched. A client that names no roots trusts the system's over a WebSocket, and nobody otherwise.
 - **H7.** A server certificate is not checked only when the configured server is itself `localhost` or a loopback address. A name that resolves there is checked, and so is a proxy in front of WebSockets wherever it is.
 - **H8.** All randomness comes from the system generator outside tests.
+- **H9.** A worker sends at most 10,000 resets a second, 1,000 at once, and none for an id that had one in the last 250 ms. That is kept in 16,384 slots, for whichever ids fall into them, so that a few ids sent again and again take a few slots and no more. A made-up id has no proof (§4.7) and takes nothing of either. Looking at it costs a third more than dropping it unseen, and all the resets together some 5% of a core.
+  - Simulated, all 8,000 players of a worker that was away for up to 10 s hear within 1.8 s, though a stranger sends 10,000 made-up ids a second.
+  - Somebody whose address a stranger forges gets fewer bytes than the stranger sends.
 
 ## 12. Guarantees
 

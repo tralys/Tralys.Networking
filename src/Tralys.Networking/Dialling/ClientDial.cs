@@ -6,6 +6,8 @@ namespace Tralys.Networking.Dialling;
 
 internal interface IClientDialHost
 {
+    void OnWelcome(Welcome welcome);
+
     // Null when this device has no UDP to try.
     QuicCore? CreateCore(Welcome welcome, UdpOffer offer, long now);
 
@@ -69,7 +71,10 @@ internal sealed class ClientDial : Dial
             host.OnFailed(cause);
         else if (ended.Cause == DownCause.Fault)
             host.OnFailed(DownCause.Lost);
-        else if (ended.Reason == NetReason.LoginEnded && ended.Cause != DownCause.Local)
+        else if (
+            ended.Cause == DownCause.Forgotten
+            || (ended.Reason == NetReason.LoginEnded && ended.Cause != DownCause.Local)
+        )
             host.OnFailed(ended.Cause);
         base.End(cause);
     }
@@ -84,6 +89,7 @@ internal sealed class ClientDial : Dial
 
     void OnWelcome(Welcome welcome, long now)
     {
+        host.OnWelcome(welcome);
         if (welcome.Udp is not { } offer)
         {
             At = Stage.AwaitsStarted;

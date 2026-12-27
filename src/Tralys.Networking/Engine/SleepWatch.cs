@@ -2,7 +2,7 @@ namespace Tralys.Networking.Engine;
 
 // Whether a client slept past its server's patience (M6). The running clock counts next to nothing of a sleep, so each moment has its lead beside it: how far the calendar was ahead of that clock.
 [FramePath]
-internal struct SleepWatch()
+internal struct SleepWatch(long serverWaits)
 {
     const long AnswersWithin = 3 * Micros.Second;
 
@@ -48,7 +48,7 @@ internal struct SleepWatch()
             !isOpen
             || GivesUpAt < Micros.Never
             || slept <= ShortestSleep
-            || now - heardAt + slept <= NetTiming.ServerSilenceMicros
+            || now - heardAt + slept <= serverWaits
         )
             return false;
         Ask(now, lead);

@@ -17,6 +17,9 @@ internal sealed class RecordCore : SessionEngine
     const long MostUnproven = 128 * 1_024;
     const long ProveEvery = 16 * 1_024;
     const long PingEvery = Micros.Second;
+
+    // Many a proxy closes a link that has carried nothing for a minute.
+    const long LongestQuiet = 30 * Micros.Second;
     const long LeastCarried = 16 * 1_024;
     const long QuietFor = Micros.Second;
     const int SilentRoundTrips = 4;
@@ -55,7 +58,7 @@ internal sealed class RecordCore : SessionEngine
         : base(setup, peerWindow: 0)
     {
         window = setup.Limits.Window;
-        givesUpAfter = NetTiming.SilenceOf(IsServer);
+        givesUpAfter = NetTiming.GivesUpAfter(IsServer, setup.SilenceLimit);
         heardAt = setup.Now;
         Link.MarkUp();
     }
@@ -77,7 +80,10 @@ internal sealed class RecordCore : SessionEngine
 
     long GivesUpAt => Math.Min(SilentFrom + givesUpAfter, SleepEndsAt(isSilent));
 
-    long SilenceLimit => NetTiming.SilentAfter(RoundTrip.Lowest, SilentRoundTrips);
+    long SilentAt => SilentFrom + NetTiming.SilentAfter(RoundTrip.Lowest, SilentRoundTrips);
+
+    long PingAt =>
+        pingedAt + Math.Min(LongestQuiet, NetTiming.RepeatsAfter(PingEvery, pingedAt - SilentFrom));
 
     public override long Deadline(long now)
     {
@@ -90,8 +96,8 @@ internal sealed class RecordCore : SessionEngine
         var at = Math.Min(Math.Min(GivesUpAt, DrainEndsAt), rests);
         at = Math.Min(at, Sending.Lag.Deadline);
         if (!isSilent)
-            at = Math.Min(at, SilentFrom + SilenceLimit);
-        return isWriting || isBroken ? at : Math.Min(at, pingedAt + PingEvery);
+            at = Math.Min(at, SilentAt);
+        return isWriting || isBroken ? at : Math.Min(at, PingAt);
     }
 
     public override void OnDeadline(long now)
@@ -103,7 +109,7 @@ internal sealed class RecordCore : SessionEngine
             Close(CloseWord.Abort(CloseCode.SilentTooLong, DownCause.Timeout), now);
             return;
         }
-        if (!isSilent && now >= SilentFrom + SilenceLimit)
+        if (!isSilent && now >= SilentAt)
         {
             isSilent = true;
             Link.SetSilent(true);
@@ -119,6 +125,7 @@ internal sealed class RecordCore : SessionEngine
         if (isSilent && !IsEnding)
         {
             isSilent = false;
+            RoundTrip.OnSilenceOver(pingsSent);
             Link.SetSilent(false);
             JudgeLag(isSilent, now);
         }
@@ -226,6 +233,9 @@ internal sealed class RecordCore : SessionEngine
         {
             writer.Put(QmuxFrameType.Ping);
             writer.Put(pingsSent);
+            // The newest one's answer proves all that the oldest one's would.
+            if (pings.Count == PingsKept)
+                pings.Dequeue();
             pings.Enqueue(new Ping(pingsSent++, Sending.Sent, now, Sending.Confirmed));
             pingedAt = now;
             pingedPosition = Sending.Sent;
@@ -252,9 +262,7 @@ internal sealed class RecordCore : SessionEngine
     bool IsPingDue(long now)
     {
         var unasked = Sending.Sent - pingedPosition;
-        return now >= pingedAt + PingEvery
-            || unasked >= ProveEvery
-            || (unasked > 0 && pings.Count == 0);
+        return now >= PingAt || unasked >= ProveEvery || (unasked > 0 && pings.Count == 0);
     }
 
     // As often as the session is served: a close must not wait for a write that never ends.

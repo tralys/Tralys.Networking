@@ -55,13 +55,13 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
     public (byte[] Message, QuicCore? Core) Welcome(Hello hello, long now)
     {
         connection.OfferedUdpPort = udpPort;
-        var ids = new ulong[HeldIds.Limit];
-        if (udpPort != 0)
-            foreach (ref var id in ids.AsSpan())
-                id = Issue();
+        var ids = new PathId[udpPort == 0 ? 0 : HeldIds.Limit];
+        for (var i = 0; i < ids.Length; i++)
+            ids[i] = Issue(i);
         var message = Prologue.Write(
             Prologue.Version,
             (uint)worker.BeforeLogin.Window,
+            worker.SilenceLimit,
             udpPort,
             ids,
             entropy,
@@ -75,8 +75,12 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
                 IsServer = true,
                 Sealer = offer.ServerSecret.Seal(),
                 Opener = offer.ClientSecret.Open(canEncryptTwice: true),
-                Paths = new ServerPaths(null, new IssuedIds(ids, this, entropy), entropy),
-                Silence = new SilenceMeter(now, isServer: true),
+                Paths = new ServerPaths(null, new IssuedIds(ids, this), entropy),
+                Silence = new SilenceMeter(
+                    now,
+                    NetTiming.GivesUpAfter(isServer: true, worker.SilenceLimit)
+                ),
+                SilenceLimit = worker.SilenceLimit,
                 Link = Link,
                 Limits = worker.BeforeLogin,
                 AdmittedLimits = worker.AfterLogin,
@@ -91,7 +95,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
         return (message, core);
     }
 
-    public ulong Issue() => worker.IssueId(this);
+    public PathId Issue(long sequence) => worker.IssueId(this, sequence);
 
     public void Remove(ulong id) => worker.RemoveId(id);
 
@@ -124,6 +128,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
                     Limits = worker.BeforeLogin,
                     AdmittedLimits = worker.AfterLogin,
                     Pool = worker.ReceivePool,
+                    SilenceLimit = worker.SilenceLimit,
                     Now = now,
                 }
             );

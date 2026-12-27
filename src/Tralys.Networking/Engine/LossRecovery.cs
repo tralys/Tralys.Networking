@@ -198,7 +198,13 @@ internal sealed class LossRecovery(
     }
 
     // False when it covers a number never sent, which no honest peer can have received.
-    public bool OnAck(AckRanges ranges, long delay, long now, out AckNews news)
+    public bool OnAck(
+        AckRanges ranges,
+        long delay,
+        long now,
+        out AckNews news,
+        bool endsSilence = false
+    )
     {
         news = default;
         var largest = ranges.Largest;
@@ -221,6 +227,8 @@ internal sealed class LossRecovery(
         if (heard == Heard.Nothing)
             return true;
         timeouts = ProbesDue = 0;
+        if (endsSilence)
+            RoundTrip.OnSilenceOver(order);
         var isSampled =
             hasSettled
             && newest.Epoch == epoch
@@ -280,6 +288,13 @@ internal sealed class LossRecovery(
             return;
         RoundTrip.Restart(move.FirstRoundTrip);
         speed.Reset(RoundTrip, now);
+    }
+
+    // It may remember over a megabyte, and what is left of a closed session may stay for a day.
+    public void LetGo()
+    {
+        records = [];
+        acknowledged = lost = [];
     }
 
     // Once the network is said to have changed, an ack of what went out before says nothing of now.

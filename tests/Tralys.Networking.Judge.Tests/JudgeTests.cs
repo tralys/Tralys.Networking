@@ -112,6 +112,31 @@ public class JudgeTests
         await Assert.That(closed).IsBetween(seeds.Length / 4, seeds.Length * 3 / 4);
     }
 
+    [Test]
+    [DisplayName(
+        "RFC 9000 §10.3: our reset ends an ngtcp2 client and ngtcp2's ends ours, of any size a server sends, and one for another id ends neither"
+    )]
+    public async Task Resets()
+    {
+        var ids = End.Numbered(End.FirstIds);
+        var wrong = new List<string>();
+        for (var length = 28; length <= StatelessReset.Largest; length++)
+            foreach (var id in (int[])[0, 9])
+            {
+                var rng = new SimRandom((ulong)length);
+                var ours = new byte[length];
+                StatelessReset.Write(ours, ids[id].ResetToken, rng.Fill);
+                var theirs = JudgeEnd.WriteReset(length, ids[id].ResetToken, rng);
+                var end = new End(new EndSetup(IsServer: false));
+                using var judge = new JudgeEnd(false, [], [], Limit, 1, holdsOneId: true);
+                end.Core.OnPacket(theirs, default, 0);
+                if (end.Core.IsOver != (id == 0) || judge.IsEndedBy(ours, 0) != (id == 0))
+                    wrong.Add($"id {id}, {length} bytes");
+            }
+
+        await Assert.That(wrong).IsEmpty();
+    }
+
     static (string Ours, string Theirs, string Sent) Answers(SimRandom rng)
     {
         var isServer = rng.Chance(50);

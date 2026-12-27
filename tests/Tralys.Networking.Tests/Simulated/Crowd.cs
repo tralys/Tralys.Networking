@@ -39,7 +39,10 @@ sealed class Crowd : IDisposable
     public Crowd(ulong seed)
     {
         rng = new SimRandom(seed);
-        place = new SimPlace(seed, options => options with { Workers = 2, UdpPorts = [0, 0] })
+        place = new SimPlace(
+            seed,
+            options => options with { Workers = 2, UdpPorts = [0, 0], ResetKey = new byte[32] }
+        )
         {
             KeepsHeard = false,
             OnServer = OnServer,
@@ -229,6 +232,11 @@ sealed class Crowd : IDisposable
                 BinaryPrimitives.ReadInt32LittleEndian(heard.Bytes) == visitor.Read++,
                 $"a message to client {visitor.Number} is out of place"
             );
+        // What is left of a closed session outlasts every client that may look for it.
+        Require(
+            heard is not { Kind: ReceivedKind.Down, Cause: DownCause.Forgotten },
+            $"client {visitor.Number} was forgotten by a server that never restarted"
+        );
         if (
             heard is { Kind: ReceivedKind.Down, Cause: DownCause.PeerReason, Reason: SentAway }
             && visitor.Seat is { } seat

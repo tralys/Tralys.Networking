@@ -213,6 +213,8 @@ public class DialTests
         public void OnFailed(DownCause cause) { }
 
         public void CloseUdp() { }
+
+        public void OnWelcome(Welcome welcome) { }
     }
 
     [Test]
@@ -230,8 +232,9 @@ public class DialTests
         ReadOnlySpan<byte> welcome = Prologue.Write(
             1,
             1,
+            15 * Micros.Second,
             5_000,
-            new ulong[HeldIds.Limit],
+            new PathId[HeldIds.Limit],
             new SimRandom(1).Fill,
             out _
         );

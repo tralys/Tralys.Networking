@@ -14,8 +14,16 @@ internal sealed partial class QuicCore
 
     public void OnPacket(Span<byte> packet, Route from, long now)
     {
+        if (IsEnding)
+            return;
+        // Before the header is looked at: a reset may have any.
+        if (paths.IsReset(from, packet))
+        {
+            TryEnd(SessionEnding.Heard, CloseWord.Abort(0, DownCause.Forgotten));
+            return;
+        }
         var numberAt = ShortPacket.NumberAt(hasId: IsServer);
-        if (IsEnding || packet.Length < numberAt || packet.Length > ShortPacket.Datagram)
+        if (packet.Length < numberAt || packet.Length > ShortPacket.Datagram)
             return;
         if ((packet[0] & HeaderFlags.Form) != HeaderFlags.Short)
             return;
@@ -180,7 +188,15 @@ internal sealed partial class QuicCore
             for (var i = 0; i < 3; i++)
                 if (!reader.TryRead(out _))
                     return CloseCode.FrameEncoding;
-        if (!recovery.OnAck(ranges, AckTracker.ReadDelay(delay), now, out var news))
+        if (
+            !recovery.OnAck(
+                ranges,
+                AckTracker.ReadDelay(delay),
+                now,
+                out var news,
+                endsSilence: silence.IsLong(now)
+            )
+        )
             return CloseCode.ProtocolViolation;
         OnAnswered(recovery.AnsweredAt);
         switch (news.Heard)

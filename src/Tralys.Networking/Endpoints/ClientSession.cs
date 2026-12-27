@@ -28,6 +28,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
     int numbered;
     NetAddress reached;
     ushort udpPort;
+    long silenceLimit;
 
     public ClientSession(ClientWorker worker, ClientDialling dialling, Dialled dialled, long now)
         : base(worker, dialled.Transport, dialling.Link)
@@ -54,13 +55,21 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
         Find(socket) is { } open
         && open.Source.Equals(worker.Options.Network.SourceTo(open.Server));
 
+    public void OnWelcome(Welcome welcome)
+    {
+        silenceLimit = welcome.SilenceLimit;
+        connection.SilenceLimit = TimeSpan.FromMicroseconds(
+            NetTiming.GivesUpAfter(isServer: false, silenceLimit)
+        );
+    }
+
     public QuicCore? CreateCore(Welcome welcome, UdpOffer offer, long now)
     {
         udpPort = offer.Port;
         if (!TryOpen(!server.IsV4, out var first))
             return null;
         var options = worker.Options;
-        var silence = new SilenceMeter(now, isServer: false);
+        var silence = new SilenceMeter(now, NetTiming.GivesUpAfter(isServer: false, silenceLimit));
         var paths = new ClientPaths(
             this,
             new HeldIds(offer.Ids),
@@ -78,6 +87,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
                 Opener = offer.ServerSecret.Open(canEncryptTwice: false),
                 Paths = paths,
                 Silence = silence,
+                SilenceLimit = silenceLimit,
                 Link = Link,
                 Limits = options.Limits,
                 AdmittedLimits = options.Limits,
@@ -178,6 +188,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
             {
                 DownCause.Timeout => Reason.NoAnswer,
                 DownCause.Fault => Reason.NotOurs,
+                DownCause.Forgotten => Reason.Forgotten,
                 _ when LinkFailure is { } failed => Reason.Of(failed),
                 _ => Reason.HungUp,
             }
@@ -194,6 +205,7 @@ internal sealed class ClientSession : Session<ClientSession>, IClientDialHost, I
                     Limits = worker.Options.Limits,
                     AdmittedLimits = worker.Options.Limits,
                     Pool = worker.ReceivePool,
+                    SilenceLimit = silenceLimit,
                     Now = now,
                 }
             );

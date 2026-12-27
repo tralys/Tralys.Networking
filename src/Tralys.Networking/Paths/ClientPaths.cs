@@ -18,7 +18,9 @@ internal sealed class ClientPaths : PathRules
     const long AskEvery = 250 * Micros.Millisecond;
     const int WinWaitRoundTrips = 4;
     const int QuickOpens = 2;
-    const int FewIds = 4;
+    const long OpenEvery = 2 * Micros.Second;
+    const double Plenty = 1.5;
+    const long AsksOftenFor = 20 * Micros.Second;
     const long DialEvery = 500 * Micros.Millisecond;
     public const long DialsFor = 3 * Micros.Second;
 
@@ -38,6 +40,9 @@ internal sealed class ClientPaths : PathRules
     long wonAt;
     int opened;
     long openedAt = -Micros.Never;
+    long lookingSince;
+    long reportedAt = -Micros.Never;
+    long reportsFrom;
 
     enum Phase
     {
@@ -91,6 +96,10 @@ internal sealed class ClientPaths : PathRules
 
     public override ulong? IdFor(Route route) => Find(route.Socket)?.Id.Value;
 
+    // The token of any other id counts for nothing: once one is retired, anybody can have its token.
+    public override bool IsReset(Route from, ReadOnlySpan<byte> packet) =>
+        Find(from.Socket) is { } path && StatelessReset.Is(packet, path.Id.ResetToken);
+
     public override long Deadline(long smoothed) =>
         phase switch
         {
@@ -106,10 +115,15 @@ internal sealed class ClientPaths : PathRules
     // A device that flaps opens one socket a second at most.
     public override void OnSilent(long now)
     {
+        if (phase == Phase.Settled)
+            lookingSince = now;
+        openAt = Math.Max(now, openedAt + Micros.Second);
+        // A date and not a wait, or a device that reports without end would put it off each time.
+        if (!HasPlenty(now))
+            openAt = Math.Max(openAt, reportsFrom);
         phase = Phase.Looking;
         opened = 0;
-        openAt = Math.Max(now, openedAt + Pause(now));
-        if (openAt == now)
+        if (openAt <= now)
             OpenNext(now);
     }
 
@@ -230,13 +244,19 @@ internal sealed class ClientPaths : PathRules
         }
         if (asking is { } path && now >= askAt)
         {
-            askAt = phase == Phase.Dialling ? NextDial() : now + AskEvery;
+            askAt = phase == Phase.Dialling ? NextDial() : now + AskPause(now);
             packet = Full(On(path.Socket), null, Ask(path, now));
             return true;
         }
         packet = default;
         return false;
     }
+
+    // At a steady pace, a day of reports would end the session for the packets sent in it.
+    long AskPause(long now) =>
+        now - reportedAt < AsksOftenFor
+            ? AskEvery
+            : NetTiming.RepeatsAfter(AskEvery, now - lookingSince);
 
     long NextDial()
     {
@@ -266,6 +286,8 @@ internal sealed class ClientPaths : PathRules
             searched.Add(path);
             asking = path;
             askAt = openedAt = now;
+            if (opened == 0)
+                (reportedAt, reportsFrom) = (now, now + Spacing(now, atLeast: 0));
             while (searched.Count > MostSearched)
             {
                 Leave(searched[0]);
@@ -276,13 +298,33 @@ internal sealed class ClientPaths : PathRules
         openAt = now + Pause(now);
     }
 
-    long Pause(long now) => Math.Max(Spacing(now), (opened <= QuickOpens ? 1 : 2) * Micros.Second);
+    long Pause(long now) =>
+        opened > QuickOpens ? Math.Max(Spacing(now, atLeast: 1), OpenEvery)
+        : HasPlenty(now) ? Micros.Second
+        : Math.Max(Spacing(now, atLeast: 1), Micros.Second);
 
-    // The last few ids last until the session is given up, or a device that flaps may have none for the network it settles on. Without any it only waits for more.
-    long Spacing(long now) =>
-        ids.Spare is 0 or >= FewIds
-            ? Micros.Second
-            : Math.Max(Micros.Second, (silence.GivesUpAt - now) / (ids.Spare + 1));
+    // One more now, and those left still last to the end.
+    bool HasPlenty(long now) =>
+        ids.Spare * OpenEvery >= Left(now)
+        || (ids.Spare > 1 && Growth(now, ids.Spare - 1) <= Plenty);
+
+    // The last id goes in the last seconds: a session without any ends, though there is a network again.
+    long Spacing(long now, double atLeast)
+    {
+        if (ids.Spare == 0)
+            return Micros.Never;
+        var wait = Looked(now) * Math.Max(atLeast, Growth(now, ids.Spare) - 1);
+        return Math.Min((long)wait, Left(now) - (ids.Spare * OpenEvery));
+    }
+
+    // How many times as long the search has lasted at each socket as at the one before, when so many are to last to its end.
+    double Growth(long now, int sockets) =>
+        Math.Pow((Looked(now) + Left(now)) / (double)Looked(now), 1.0 / sockets);
+
+    // The server gives up before this end does, and nothing is found after that.
+    long Left(long now) => silence.GivesUpAt - NetTiming.ClientWaitsLonger - now;
+
+    long Looked(long now) => Math.Max(Micros.Second, now - lookingSince);
 
     bool TryOpen(bool isV6, out Path path)
     {

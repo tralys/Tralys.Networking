@@ -179,7 +179,10 @@ internal sealed class ServerPaths : PathRules
         writer.Put((byte)0);
         writer.Put((byte)ShortPacket.IdSize);
         writer.PutFixed((long)id.Value);
-        BinaryPrimitives.WriteUInt128BigEndian(writer.Take(ResetTokenSize), id.Token);
+        BinaryPrimitives.WriteUInt128BigEndian(
+            writer.Take(StatelessReset.TokenSize),
+            id.ResetToken
+        );
         return true;
     }
 

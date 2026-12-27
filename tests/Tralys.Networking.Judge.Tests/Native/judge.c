@@ -45,6 +45,7 @@ typedef struct judge_setup {
   uint8_t server_id[8];
   uint8_t send_iv[12];
   uint8_t receive_iv[12];
+  uint8_t server_token[16];
   uint64_t window;
   uint64_t peer_window;
   uint64_t now;
@@ -210,6 +211,7 @@ judge *judge_new(const judge_setup *setup, const judge_calls *calls, void *user)
   ngtcp2_settings settings;
   ngtcp2_transport_params params, remote;
   ngtcp2_cid server_id, client_id = {0};
+  ngtcp2_stateless_reset_token server_token;
   ngtcp2_crypto_ctx crypto = {0};
   ngtcp2_crypto_aead_ctx aead = {0};
   ngtcp2_crypto_cipher_ctx sending = {0}, receiving = {0};
@@ -294,6 +296,10 @@ judge *judge_new(const judge_setup *setup, const judge_calls *calls, void *user)
                     NGTCP2_CONN_FLAG_HANDSHAKE_COMPLETED | NGTCP2_CONN_FLAG_HANDSHAKE_CONFIRMED |
                     NGTCP2_CONN_FLAG_DCID_STATUS_STARTED;
   j->conn->dcid.current.flags |= NGTCP2_DCID_FLAG_PATH_VALIDATED;
+  if (!setup->server) {
+    memcpy(server_token.data, setup->server_token, sizeof(server_token.data));
+    ngtcp2_dcid_set_token(&j->conn->dcid.current, &server_token);
+  }
   j->conn->negotiated_version = NGTCP2_PROTO_VER_V1;
   j->conn->handshake_confirmed_ts = setup->now;
 
@@ -360,11 +366,12 @@ int judge_read(judge *j, const uint8_t *packet, uint64_t len, int32_t number, ui
 }
 
 /* Hands a client one of the ids our servers send with the keys. */
-int judge_give(judge *j, uint64_t sequence, const uint8_t *id) {
-  static const ngtcp2_stateless_reset_token no_token;
+int judge_give(judge *j, uint64_t sequence, const uint8_t *id, const uint8_t *id_token) {
+  ngtcp2_stateless_reset_token token;
   ngtcp2_cid cid;
   ngtcp2_cid_init(&cid, id, 8);
-  ngtcp2_dcidtr_push_unused(&j->conn->dcid.dtr, sequence, &cid, &no_token);
+  memcpy(token.data, id_token, sizeof(token.data));
+  ngtcp2_dcidtr_push_unused(&j->conn->dcid.dtr, sequence, &cid, &token);
   return ngtcp2_gaptr_push(&j->conn->dcid.seqgap, sequence, 1);
 }
 
@@ -372,6 +379,14 @@ int judge_move(judge *j, int32_t number, uint64_t now) {
   ngtcp2_path_storage path;
   path_of(j, &path, number);
   return ngtcp2_conn_initiate_immediate_migration(j->conn, &path.path, now);
+}
+
+int judge_is_draining(const judge *j) { return j->conn->state == NGTCP2_CS_DRAINING; }
+
+int64_t judge_reset(uint8_t *dest, uint64_t len, const uint8_t *id_token, const uint8_t *random, uint64_t randomlen) {
+  ngtcp2_stateless_reset_token token;
+  memcpy(token.data, id_token, sizeof(token.data));
+  return ngtcp2_pkt_write_stateless_reset2(dest, (size_t)len, &token, random, (size_t)randomlen);
 }
 
 uint64_t judge_close_code(int error) { return ngtcp2_err_infer_quic_transport_error_code(error); }

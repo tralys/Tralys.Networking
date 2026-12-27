@@ -29,7 +29,7 @@ public sealed class NetClient : IDisposable
         worker = new ClientWorker(options, loop.Lanes[0]);
     }
 
-    /// <summary>Whether every connection is over, and each server knows of it or can no longer be told. Until then <see cref="Pump"/> goes on telling it, and one that is let go of before may be kept by its server for <see cref="NetTiming.ServerSilence"/>. Any thread.</summary>
+    /// <summary>Whether every connection is over, and each server knows of it or can no longer be told. Until then <see cref="Pump"/> goes on telling it, and one that is let go of before may be kept by its server for <see cref="NetServerOptions.SilenceLimit"/>. Any thread.</summary>
     public bool IsDrained => worker.IsQuiet;
 
     /// <summary>Whether <see cref="Dispose"/> was called, after which there is nothing left to pump and a thread that does may end. Any thread.</summary>
@@ -77,7 +77,7 @@ public sealed class NetClient : IDisposable
     /// <summary>Tells the client that some address of the device, or a route, has come or gone, which may have nothing to do with its connections. Each asks whether what it sends still leaves from the same address, and unless it is silent goes on undisturbed when it does. Any thread.</summary>
     public void OnAddressesChanged() => worker.OnNetworkChanged(NetworkReport.SomeAddress);
 
-    /// <summary>Serves the connections. Never waits. An application that may stall for seconds, as a game that loads, needs a thread of its own for this, with <see cref="Park"/> in between: a client that is not pumped answers nobody, and its server lets go of it after <see cref="NetTiming.ServerSilence"/>. Any other may call it every frame.</summary>
+    /// <summary>Serves the connections. Never waits. An application that may stall for seconds, as a game that loads, needs a thread of its own for this, with <see cref="Park"/> in between: a client that is not pumped answers nobody, and its server lets go of it after <see cref="NetServerOptions.SilenceLimit"/>. Any other may call it every frame.</summary>
     /// <returns>True when anything moved, so that it should be called again at once.</returns>
     /// <exception cref="InvalidOperationException">Another thread is pumping or parking this client.</exception>
     public bool Pump() => worker.Pump();

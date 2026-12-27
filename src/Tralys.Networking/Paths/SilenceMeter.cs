@@ -2,12 +2,11 @@ namespace Tralys.Networking.Paths;
 
 // Silence runs from the first packet that needed an ack since one on the path in use was last given.
 [FramePath]
-internal sealed class SilenceMeter(long now, bool isServer)
+internal sealed class SilenceMeter(long now, long givesUpAfter)
 {
     const long PingAfter = Micros.Second;
     const long PingEvery = 250 * Micros.Millisecond;
 
-    readonly long givesUpAfter = NetTiming.SilenceOf(isServer);
     long heardAt = now;
     long heardElsewhereAt = -Micros.Never;
     long pingedAt = -Micros.Never;
@@ -16,10 +15,18 @@ internal sealed class SilenceMeter(long now, bool isServer)
     public bool IsSilent { get; private set; }
 
     // Counted anew when the peer was heard all the same, by an ack for an earlier path or an answer on a new one.
-    public long GivesUpAt =>
-        since == Micros.Never ? Micros.Never : Math.Max(since, heardElsewhereAt) + givesUpAfter;
+    long CountedFrom => Math.Max(since, heardElsewhereAt);
 
-    public long PingAt => Math.Max(heardAt + PingAfter, pingedAt + PingEvery);
+    public long GivesUpAt => since == Micros.Never ? Micros.Never : CountedFrom + givesUpAfter;
+
+    public long PingAt =>
+        Math.Max(
+            heardAt + PingAfter,
+            pingedAt + NetTiming.RepeatsAfter(PingEvery, pingedAt - CountedFrom)
+        );
+
+    // Not right after a move, when the peer has just answered.
+    public bool IsLong(long now) => IsSilent && now - CountedFrom >= NetTiming.ShortestSilence;
 
     public long Deadline(long smoothed) =>
         IsSilent || since == Micros.Never ? Micros.Never : since + NetTiming.SilentAfter(smoothed);

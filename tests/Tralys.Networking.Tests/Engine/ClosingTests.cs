@@ -158,8 +158,8 @@ public class ClosingTests
         await Assert.That(answers.TrueForAll(answer => answer.IsSmall)).IsTrue();
         await Assert.That(answers.Select(answer => answer.Number).Distinct().Count()).IsEqualTo(4);
         await Assert.That(answers[0].Number).IsGreaterThan(0);
-        await Assert.That(closed.IsDone((10 * Micros.Second) - 1)).IsFalse();
-        await Assert.That(closed.IsDone(10 * Micros.Second)).IsTrue();
+        await Assert.That(closed.IsDone((25 * Micros.Second) - 1)).IsFalse();
+        await Assert.That(closed.IsDone(25 * Micros.Second)).IsTrue();
     }
 
     [Test]

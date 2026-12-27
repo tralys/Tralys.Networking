@@ -12,6 +12,9 @@ internal record SessionSetup
     public required NetLimits Limits { get; init; }
     public required NetLimits AdmittedLimits { get; init; }
     public required BlockPool<Hardware> Pool { get; init; }
+
+    // The server's, at both ends.
+    public required long SilenceLimit { get; init; }
     public long Now { get; init; }
 }
 
@@ -43,7 +46,7 @@ internal abstract class SessionEngine : IDisposable
     readonly NetLimits admittedLimits;
     PacketBudget budget;
     Closing closing;
-    SleepWatch sleep = new();
+    SleepWatch sleep;
     bool isAdmitted;
 
     protected enum Stage
@@ -71,6 +74,7 @@ internal abstract class SessionEngine : IDisposable
             Math.Max(setup.Limits.Window, admittedLimits.Window)
         );
         budget = new PacketBudget(setup.Now);
+        sleep = new SleepWatch(setup.SilenceLimit);
         closing = new Closing(Link);
     }
 

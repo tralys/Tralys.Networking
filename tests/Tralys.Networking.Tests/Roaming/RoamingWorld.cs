@@ -20,18 +20,27 @@ sealed class RoamingWorld : IClientSockets
         AccessNetwork start,
         ulong seed,
         long serverEvery = 50 * Ms,
-        long clientEvery = 100 * Ms
+        long clientEvery = 100 * Ms,
+        long silenceLimit = 15 * Micros.Second
     )
     {
         rng = new SimRandom(seed);
         Device = start;
         TryOpen(false, out _);
-        Client = new End(new EndSetup(IsServer: false) { Seed = (seed * 2) + 1, Sockets = this });
+        Client = new End(
+            new EndSetup(IsServer: false)
+            {
+                Seed = (seed * 2) + 1,
+                Sockets = this,
+                SilenceLimit = silenceLimit,
+            }
+        );
         Server = new End(
             new EndSetup(IsServer: true)
             {
                 Seed = seed * 2,
                 First = new Route(start.AddressOf(0, false), 0),
+                SilenceLimit = silenceLimit,
             }
         );
         alarms = [new(Clock, () => Wake(Client)), new(Clock, () => Wake(Server))];

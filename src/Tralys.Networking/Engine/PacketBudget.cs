@@ -1,15 +1,22 @@
 namespace Tralys.Networking.Engine;
 
 [FramePath]
-internal struct PacketBudget(long now)
+internal struct PacketBudget
 {
-    const long Each = Micros.Second / 4_000;
-    const long Burst = 8_000 * Each;
     const int FramesPerPacket = 16;
     const int MessagesPerPacket = 4 * FramesPerPacket;
 
-    long spentUntil = now - Burst;
+    readonly long each;
+    readonly long burst;
+    long spentUntil;
     long uncharged;
+
+    public PacketBudget(long now, int perSecond = 4_000, int atOnce = 8_000)
+    {
+        each = Micros.Second / perSecond;
+        burst = atOnce * each;
+        spentUntil = now - burst;
+    }
 
     // On a link that delivers in order nothing can be dropped: whoever reads it waits until then.
     public readonly long RestsUntil(long now) => spentUntil >= now ? spentUntil + 1 : now;
@@ -23,7 +30,7 @@ internal struct PacketBudget(long now)
     }
 
     // Reading costs by the frame, and an honest packet never holds this many.
-    public void ChargeFrames(long frames) => spentUntil += frames / FramesPerPacket * Each;
+    public void ChargeFrames(long frames) => spentUntil += frames / FramesPerPacket * each;
 
     // A loop that is behind takes them a few at a time, and few of them must not pass for none.
     public void ChargeMessages(long messages, long now)
@@ -36,6 +43,6 @@ internal struct PacketBudget(long now)
     void Spend(long packets, long now)
     {
         if (packets > 0)
-            spentUntil = Math.Max(spentUntil, now - Burst) + (packets * Each);
+            spentUntil = Math.Max(spentUntil, now - burst) + (packets * each);
     }
 }

@@ -103,6 +103,7 @@ internal sealed class AcceptGate(
     readonly HashSet<Admission> all = [];
     int shaking;
     int seated;
+    int over;
     readonly Dictionary<NetAddress, HashSet<Admission>> bySubscriber = [];
     readonly Dictionary<NetAddress, HashSet<Admission>> byNetwork = [];
 
@@ -116,7 +117,7 @@ internal sealed class AcceptGate(
         get
         {
             lock (gate)
-                return all.Count(static one => !one.IsOver);
+                return all.Count - over;
         }
     }
 
@@ -254,14 +255,16 @@ internal sealed class AcceptGate(
 
     void Move(Admission admission, Admission.Stage to)
     {
-        var (wasShaking, wasSeated, hadPlace) = (
+        var (wasShaking, wasSeated, wasOver, hadPlace) = (
             admission.IsHandshaking,
             admission.IsSeated,
+            admission.IsOver,
             admission.HasPlace
         );
         admission.At = to;
         shaking += (admission.IsHandshaking ? 1 : 0) - (wasShaking ? 1 : 0);
         seated += (admission.IsSeated ? 1 : 0) - (wasSeated ? 1 : 0);
+        over += (admission.IsOver ? 1 : 0) - (wasOver ? 1 : 0);
         if (admission.HasPlace == hadPlace)
             return;
         if (hadPlace)
@@ -284,7 +287,8 @@ internal sealed class AcceptGate(
         var network = byNetwork.GetValueOrDefault(address.ToNetwork());
         // Half of all places go to whoever comes. A flood then holds many, and somebody at its address has time to speak before the oldest silent one is let go of.
         var isShaken = shaking >= handshaking.InAll / 2;
-        var isShort = all.Count >= waiting.InAll / 2;
+        // Those that are over may be kept for a day, and give way at once.
+        var isShort = all.Count - over >= waiting.InAll / 2;
         return TryFindRoom(
                 subscriber,
                 isShaken ? handshaking.PerSubscriber : int.MaxValue,

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Packets;
 using Tralys.Networking.Paths;
+using Tralys.Networking.Testing;
 
 namespace Tralys.Networking.Tests.Engine;
 
@@ -193,6 +194,68 @@ public class ClientMoveTests
 
         await Assert.That(opened).IsEqualTo(spent);
         await Assert.That(sockets.Opened).IsEqualTo(spent + 1);
+    }
+
+    [Test]
+    [DisplayName("RFC 9000 §10.3.1: $what does not end a client that looks for a path")]
+    [Arguments("the token of the id used on another socket", 0, 1, 0)]
+    [Arguments("the token of an id not used yet", 9, 0, 0)]
+    [Arguments("a token that is wrong in one bit", 0, 0, 1)]
+    public async Task IsNoReset(string what, int id, int socket, int wrong)
+    {
+        end.Append(new byte[10]);
+        peer.Read(0);
+        var (now, _) = peer.RunUntil(packet => packet.To.Socket == 1);
+        end.Core.OnPacket(Reset(id, wrong), new Route(default, socket), now);
+
+        await Assert.That(end.Core.IsOver).IsFalse();
+    }
+
+    [Test]
+    [DisplayName(
+        "RFC 9000 §10.3.1: the token of the id used on a socket ends the session by that socket, the one in use or one being tried, whatever the packet looks like, and nothing is sent any more: $socket"
+    )]
+    [Arguments(0, 0x40)]
+    [Arguments(1, 0xC0)]
+    public async Task IsReset(int socket, int firstByte)
+    {
+        end.Append(new byte[10]);
+        peer.Read(0);
+        var (now, _) = peer.RunUntil(packet => packet.To.Socket == 1);
+        var reset = Reset(id: socket);
+        reset[0] = (byte)firstByte;
+        end.Core.OnPacket(reset, new Route(default, socket), now);
+        end.Receive(now);
+
+        await Assert.That(end.DownWhy.Cause).IsEqualTo(DownCause.Forgotten);
+        await Assert.That(peer.Run(Micros.Never)).IsEmpty();
+        await Assert.That(end.Core.TakeClosed(now)).IsNull();
+    }
+
+    [Test]
+    [DisplayName(
+        "C3: a client that says goodbye to a server that no longer knows it has nothing left to say"
+    )]
+    public async Task GoodbyeToNobody()
+    {
+        end.Append(new byte[10]);
+        end.Close(CloseWord.Abort(7));
+        peer.Read(0);
+        using var closed =
+            end.Core.TakeClosed(0) ?? throw new InvalidOperationException("nothing left");
+        var answer = closed.OnPacket(Reset(id: 0), default, new byte[ShortPacket.Datagram]);
+
+        await Assert.That(answer).IsEqualTo(0);
+        await Assert.That(closed.IsTelling).IsFalse();
+        await Assert.That(closed.IsDone(0)).IsTrue();
+    }
+
+    static byte[] Reset(int id, int wrong = 0)
+    {
+        var packet = new byte[30];
+        var token = End.Numbered(End.FirstIds)[id].ResetToken ^ (UInt128)wrong;
+        StatelessReset.Write(packet, token, new SimRandom(1).Fill);
+        return packet;
     }
 
     [Test]

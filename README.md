@@ -105,7 +105,7 @@ while (!client.IsDrained)
 }
 ```
 
-In a game, call `Flush` and `TryReceive` every frame, and leave out `Park` there. `Pump` can go into the frame too, but only where no frame ever takes seconds: a client that is not pumped answers nobody, and after about 15 seconds its server lets it go. A game that may stall for that long, as when it loads, gives `Pump` a thread of its own:
+In a game, call `Flush` and `TryReceive` every frame, and leave out `Park` there. `Pump` can go into the frame too, but only where no frame ever takes seconds: a client that is not pumped answers nobody, and after its server's `SilenceLimit`, 15 seconds unless set, it is let go. A game that may stall for that long, as when it loads, gives `Pump` a thread of its own:
 
 ```csharp
 new Thread(() =>
@@ -182,7 +182,7 @@ var options = WebSocketClient.Over(new NetClientOptions(), new Uri("wss://exampl
 
 1. After some seconds without an answer, on UDP 2 to 8 depending on the round trip, `TryReceive` gives `Silent`. A client on UDP looks for another way by itself, also through another network. What is appended waits.
 2. `Heard` follows once the other side answers. Nothing is lost or repeated. If the client is somewhere else by then, the server gets `AddressChanged`.
-3. Otherwise `Down` with `DownCause.Timeout` follows, after about 15 seconds at the server and 20 at the client. What had not arrived is lost. The library does not reconnect: call `Connect` and log in again.
+3. Otherwise `Down` with `DownCause.Timeout` follows: at the server after its `SilenceLimit`, 15 seconds unless set, and at the client five seconds later, so that the server has let go before the client logs in again. `Connection.SilenceLimit` says how long that is on either side. What had not arrived is lost. The library does not reconnect: call `Connect` and log in again.
 
 A client that is told of changes moves at once instead of waiting for silence:
 
@@ -191,6 +191,26 @@ NetworkChange.NetworkAddressChanged += (_, _) => client.OnAddressesChanged();
 ```
 
 A connection on TLS or a WebSocket survives an outage, but not a new address.
+
+`SilenceLimit` goes from 10 seconds to 24 hours. A short one frees the place of a player who vanished sooner. A long one is for development: with an hour, a breakpoint on either side ends no session. What the other side appends meanwhile still waits in its queue, and may overflow it.
+
+## When the server restarts
+
+A new server process knows nothing of the old one's connections. Clients on TLS or a WebSocket are `Down` with `DownCause.Lost` as soon as the old process ends. Clients on UDP hear nothing, and wait until silence ends the connection, unless both processes have the same `ResetKey` and the same `UdpPorts`. Then a client is `Down` with `DownCause.Forgotten` about a second after the new process runs, or sooner when it has something to say, and can log in again at once. That goes for thousands of them, so have each wait a random moment first, or they all log in together.
+
+```sh
+openssl rand -out reset.key 32
+```
+
+```csharp
+// NetServerOptions
+UdpPorts = [5816],
+ResetKey = File.ReadAllBytes("reset.key"),
+```
+
+**Each server needs a key of its own.** What a server tells a client it does not know ends the connection of whoever has that id. With the key of the first, a second server tells it to anybody who sends it an id seen on the network, and so lets them end the first one's connections (RFC 9000 §10.3.2 and §21.11). Keep the key as secret as the certificate's, and make it anew when it leaks: whoever has it can end connections, though not read or change them.
+
+A client also hears `Forgotten` when it comes back to a server that let go of it long ago.
 
 ## Why does it lag?
 
@@ -205,7 +225,7 @@ A connection on TLS or a WebSocket survives an outage, but not a new address.
 
 ## Testing
 
-`Tralys.Networking.Testing` runs the same servers and clients in memory, on a clock that moves only when told to. The same seed and the same calls give the same run. TLS is left out.
+`Tralys.Networking.Testing` runs the same servers and clients in memory, on a clock that moves only when told to. The same seed and the same calls give the same run. TLS is left out. A server that is disposed, and another made at the ports it had, play a restart.
 
 ```csharp
 using System.Net;

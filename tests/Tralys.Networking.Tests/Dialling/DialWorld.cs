@@ -28,6 +28,7 @@ sealed record DialSetup(ulong Seed)
 sealed class DialWorld : IServerDialHost, IClientDialHost
 {
     const long Ms = Micros.Millisecond;
+    const long silenceLimit = 15 * Micros.Second;
     static readonly NetLimits limits = new(262_144, 65_536, 2_097_152);
     static readonly Route client = new(new NetAddress(7, 7), 0);
 
@@ -35,7 +36,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
     readonly SimRandom rng;
     readonly Side[] sides = [new(), new()];
     readonly SimClock.Alarm[] alarms;
-    readonly ulong[] ids = [.. Enumerable.Range(1, HeldIds.Limit).Select(i => (ulong)i)];
+    readonly PathId[] ids = Tests.Engine.End.Numbered(Tests.Engine.End.FirstIds);
     uint lost;
 
     // Everything one end has: its loop, the link's two sides and where its TLS bytes are.
@@ -97,7 +98,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
     public (byte[] Message, QuicCore? Core) Welcome(Hello hello, long now)
     {
         var port = (ushort)(setup.OffersUdp ? 5_000 : 0);
-        var message = Prologue.Write(1, 262_144, port, ids, rng.Fill, out var offer);
+        var message = Prologue.Write(1, 262_144, silenceLimit, port, ids, rng.Fill, out var offer);
         if (offer is null)
             return (message, null);
         var core = new QuicCore(
@@ -107,10 +108,10 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
                 offer.ClientSecret.Open(canEncryptTwice: true),
                 new ServerPaths(
                     null,
-                    new IssuedIds(offer.Ids, new Tests.Engine.CountingIds(), rng.Fill),
+                    new IssuedIds(offer.Ids, new Tests.Engine.CountingIds()),
                     rng.Fill
                 ),
-                new SilenceMeter(now, isServer: true),
+                new SilenceMeter(now, NetTiming.GivesUpAfter(isServer: true, silenceLimit)),
                 now
             )
         );
@@ -121,11 +122,16 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
 
     public void OnFailed(DownCause cause) { }
 
+    public void OnWelcome(Welcome welcome) { }
+
     public void CloseUdp() { }
 
     public QuicCore? CreateCore(Welcome welcome, UdpOffer offer, long now)
     {
-        var silence = new SilenceMeter(now, isServer: false);
+        var silence = new SilenceMeter(
+            now,
+            NetTiming.GivesUpAfter(isServer: false, welcome.SilenceLimit)
+        );
         var paths = new ClientPaths(
             new Tests.Engine.CountedSockets(opens: false),
             new HeldIds(offer.Ids),
@@ -162,6 +168,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
             Opener = opener,
             Paths = paths,
             Silence = silence,
+            SilenceLimit = silenceLimit,
             Link = sides[isServer ? 1 : 0].Worker,
             Limits = limits,
             AdmittedLimits = limits,

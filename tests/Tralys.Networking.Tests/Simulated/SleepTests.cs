@@ -136,20 +136,62 @@ public class SleepTests
 
     [Test]
     [DisplayName(
-        "M6: a client that slept for less than its server waits is as patient as ever: on UDP $passesUdp"
+        "M6: a client that slept for $slept s, less than the $limit s its server waits, is as patient as ever: on UDP $passesUdp"
     )]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Naps(bool passesUdp)
+    [Arguments(true, 5, 15)]
+    [Arguments(false, 5, 15)]
+    [Arguments(true, 40, 60)]
+    [Arguments(false, 40, 60)]
+    public async Task Naps(bool passesUdp, int slept, int limit)
     {
-        using var place = new SimPlace(53);
+        using var place = new SimPlace(
+            53,
+            options => options with { SilenceLimit = TimeSpan.FromSeconds(limit) }
+        );
         var client = Connect(place, passesUdp, new DeviceClock(place.Time));
-        Sleep(place, client, 5);
+        Sleep(place, client, slept);
         CutOff(place, client, 5);
         place.Pass(TimeSpan.FromSeconds(5));
 
         await Assert.That(client.IsDown || place.AtServer.Has(ReceivedKind.Down)).IsFalse();
         await Assert.That(client.Connection.IsSilent).IsFalse();
+    }
+
+    [Test]
+    [DisplayName(
+        "M5, M6: a process held for most of the ten minutes its server allows, as by a debugger, loses no session, goes on within a second, and does not pass for a long round trip: the server's $isServer, on UDP $passesUdp"
+    )]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task IsHeld(bool isServer, bool passesUdp)
+    {
+        using var place = new SimPlace(
+            58,
+            options => options with { SilenceLimit = TimeSpan.FromMinutes(10) },
+            guessesPauses: true
+        );
+        var client = Connect(place, passesUdp, place.Time);
+        place.ServerRuns = !isServer;
+        if (isServer)
+            place.Pass(TimeSpan.FromSeconds(595));
+        else
+            Sleep(place, client, 595);
+        place.ServerRuns = true;
+        client.Connection.Append([1]);
+        var atServer = place.AtServer[0].Connection;
+        atServer.Append([2]);
+        var other = isServer ? client.Connection : atServer;
+        var longest = TimeSpan.Zero;
+        for (var end = place.Now + TimeSpan.FromSeconds(1); place.Now < end; place.Step())
+            longest = other.Stats.RoundTrip > longest ? other.Stats.RoundTrip : longest;
+
+        await Assert.That(client.Heard.Has(ReceivedKind.Message)).IsTrue();
+        await Assert.That(place.AtServer.Has(ReceivedKind.Message)).IsTrue();
+        await Assert.That(client.IsDown || place.AtServer.Has(ReceivedKind.Down)).IsFalse();
+        await Assert.That(client.Connection.IsSilent).IsFalse();
+        await Assert.That(longest.TotalMilliseconds).IsBetween(40, 100);
     }
 
     [Test]

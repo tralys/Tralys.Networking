@@ -56,6 +56,7 @@ sealed record EndSetup(bool IsServer)
     public ulong[] FirstIds { get; init; } = End.FirstIds;
     public bool Dials { get; init; }
     public long Failures { get; init; }
+    public long SilenceLimit { get; init; } = 15 * Micros.Second;
 }
 
 sealed class CountedSockets(bool opens = true) : IClientSockets
@@ -91,7 +92,7 @@ sealed class CountingIds : IIdRegistry
 
     public HashSet<ulong> Removed { get; } = [];
 
-    public ulong Issue() => next++;
+    public PathId Issue(long sequence) => End.Named(sequence, next++);
 
     public void Remove(ulong id) => Removed.Add(id);
 }
@@ -112,12 +113,15 @@ sealed class End
         Link.IsUp = true;
         loop.Open(Link);
         var entropy = new EntropySource(new SimRandom(setup.Seed).Fill);
-        var silence = new SilenceMeter(0, setup.IsServer);
+        var silence = new SilenceMeter(
+            0,
+            NetTiming.GivesUpAfter(setup.IsServer, setup.SilenceLimit)
+        );
         paths = setup.IsServer
-            ? new ServerPaths(setup.First, new IssuedIds(FirstIds, Ids, entropy), entropy)
+            ? new ServerPaths(setup.First, new IssuedIds(Numbered(FirstIds), Ids), entropy)
             : new ClientPaths(
                 setup.Sockets,
-                new HeldIds(setup.FirstIds),
+                new HeldIds(Numbered(setup.FirstIds)),
                 silence,
                 setup.First?.Socket ?? 0,
                 false,
@@ -135,6 +139,7 @@ sealed class End
                 ),
                 Paths = paths,
                 Silence = silence,
+                SilenceLimit = setup.SilenceLimit,
                 Link = new WorkerLink<Hardware>(Link),
                 Limits = setup.Limits,
                 AdmittedLimits = setup.Admitted ?? setup.Limits,
@@ -150,6 +155,11 @@ sealed class End
 
     public static ulong[] FirstIds { get; } =
     [.. Enumerable.Range(1, HeldIds.Limit).Select(i => 0x0101_0101_0101_0100UL + (ulong)i)];
+
+    public static PathId Named(long sequence, ulong id) => new(sequence, id, new UInt128(id, ~id));
+
+    public static PathId[] Numbered(params ulong[] ids) =>
+        [.. ids.Select((id, sequence) => Named(sequence, id))];
 
     public bool IsServer { get; }
     public CountingIds Ids { get; } = new();

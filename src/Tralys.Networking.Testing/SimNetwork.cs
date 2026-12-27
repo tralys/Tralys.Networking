@@ -53,7 +53,7 @@ public sealed class SimNetwork
             ? TimeSpan.FromTicks(Math.Max(0, next.At - Now))
             : null;
 
-    /// <summary>Puts a server on this network.</summary>
+    /// <summary>Puts a server on this network. One that is disposed and made anew at the ports it had stands for one that restarted: nobody was told, and what clients send reaches the new one.</summary>
     /// <param name="options">Its options.</param>
     /// <param name="names">The host names clients may dial it by, besides its address. Whoever dials another finds nobody, as where a name leads nowhere.</param>
     /// <returns>The same, for this network, this clock and this seed, without a certificate, since there is no TLS, and without other ports to publish, since nothing stands in between.</returns>
@@ -491,8 +491,16 @@ public sealed class SimNetwork
         protected override void SendOne(byte[] packet, NetAddress target)
         {
             var from = Show();
-            if (Network.serverPorts.TryGetValue(target.Port, out var server))
-                Network.Carry(device, Attachment, packet, () => server.Arrive(packet, from));
+            Network.Carry(
+                device,
+                Attachment,
+                packet,
+                () =>
+                {
+                    if (Network.serverPorts.TryGetValue(target.Port, out var server))
+                        server.Arrive(packet, from);
+                }
+            );
         }
 
         // The address a router shows for this socket, another one after each time it forgot.

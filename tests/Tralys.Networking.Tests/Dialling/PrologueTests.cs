@@ -1,6 +1,5 @@
 using Tralys.Networking.Dialling;
 using Tralys.Networking.Packets;
-using Tralys.Networking.Paths;
 using Tralys.Networking.Testing;
 using Tralys.Networking.Tests.Engine;
 
@@ -11,6 +10,7 @@ public class PrologueTests
     const string Hello =
         "54524c59 01 01 0021"
         + "0001 00200000 0005 312e322e33 01 1122334455667788 0009 6170702062797465 73";
+    const long Limit = 12_345 * Micros.Millisecond;
     const string Refuse = "54524c59 01 03 000d" + "00000007 0007 6f6c64 20c3a9 21";
 
     static Reading Read(string hex, out PrologueKind kind, out byte[] body, int piece = 1)
@@ -76,12 +76,12 @@ public class PrologueTests
     )]
     public async Task AnyBytes()
     {
-        ulong[] ids = [.. Enumerable.Range(1, HeldIds.Limit).Select(i => (ulong)i)];
+        var ids = End.Numbered(End.FirstIds);
         byte[][] messages =
         [
             ScriptedPeer.Hex(Hello),
             ScriptedPeer.Hex(Refuse),
-            Prologue.Write(1, 65_536, 5_000, ids, new SimRandom(1).Fill, out _),
+            Prologue.Write(1, 65_536, Limit, 5_000, ids, new SimRandom(1).Fill, out _),
             Prologue.WriteChoice(isUdp: true),
         ];
         var failures = new List<string>();
@@ -167,10 +167,10 @@ public class PrologueTests
     )]
     public async Task Welcomes()
     {
-        ulong[] ids = [.. Enumerable.Range(1, HeldIds.Limit).Select(i => (ulong)i)];
+        var ids = End.Numbered(End.FirstIds);
         var entropy = new EntropySource(new SimRandom(1).Fill);
-        var message = Prologue.Write(1, 65_536, 5_000, ids, entropy, out var kept);
-        var other = Prologue.Write(1, 65_536, 5_000, ids, entropy, out _);
+        var message = Prologue.Write(1, 65_536, Limit, 5_000, ids, entropy, out var kept);
+        var other = Prologue.Write(1, 65_536, Limit, 5_000, ids, entropy, out _);
         Read(Convert.ToHexString(message), out var kind, out var body, piece: 7);
         var welcome = Prologue.ReadWelcome(body);
         var up = Sealed(welcome?.Udp?.ClientSecret);
@@ -184,6 +184,7 @@ public class PrologueTests
         await Assert.That(kind).IsEqualTo(PrologueKind.Welcome);
         await Assert.That(welcome?.Udp?.Ids).IsEquivalentTo(ids);
         await Assert.That(welcome?.Udp?.Port).IsEqualTo((ushort)5_000);
+        await Assert.That(welcome?.SilenceLimit).IsEqualTo(Limit);
         await Assert.That((isUpOpen, isDownOpen)).IsEqualTo((Opening.Genuine, Opening.Genuine));
         await Assert.That(isDownOpenToClientKey).IsEqualTo(Opening.Forged);
         await Assert.That(body.All(one => one == 0)).IsTrue();
@@ -199,6 +200,23 @@ public class PrologueTests
 
         static Opening? Open(PacketOpener? opener, byte[] packet) =>
             opener?.Open(packet.ToArray(), 1, out _, out _);
+    }
+
+    [Test]
+    [DisplayName(
+        "§3.1: a Welcome whose server waits $milliseconds ms is read only if it may: $isRead"
+    )]
+    [Arguments(9_999, false)]
+    [Arguments(10_000, true)]
+    [Arguments(86_400_000, true)]
+    [Arguments(86_400_001, false)]
+    public async Task WelcomesWithinReason(int milliseconds, bool isRead)
+    {
+        var welcome = Prologue.ReadWelcome(
+            ScriptedPeer.Hex($"0002 00010000 {milliseconds:x8} 0000")
+        );
+
+        await Assert.That(welcome is not null).IsEqualTo(isRead);
     }
 
     [Test]

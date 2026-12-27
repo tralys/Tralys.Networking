@@ -44,13 +44,14 @@ abstract class Place<TGuest> : IDisposable
         Server = new NetServer(options);
     }
 
-    public NetServer Server { get; }
+    public NetServer Server { get; protected set; }
     public int Workers { get; }
     public List<TGuest> Clients { get; } = [];
     public List<Heard> AtServer { get; } = [];
     public Action<Heard>? OnServer { get; set; }
     public bool KeepsHeard { get; set; } = true;
     public bool Receives { get; set; } = true;
+    public bool ServerRuns { get; set; } = true;
     public bool FlushesAll { get; set; } = true;
 
     public abstract TimeSpan Now { get; }
@@ -62,7 +63,7 @@ abstract class Place<TGuest> : IDisposable
     protected bool Turn()
     {
         var hasMoved = false;
-        for (var i = 0; i < Workers; i++)
+        for (var i = 0; ServerRuns && i < Workers; i++)
             hasMoved |= Server.PumpWorker(i);
         while (Receives && Server.TryReceive(out var received))
         {

@@ -1,14 +1,12 @@
-using System.Buffers.Binary;
-
 namespace Tralys.Networking.Paths;
 
-internal readonly record struct PathId(long Sequence, ulong Value);
+internal readonly record struct PathId(long Sequence, ulong Value, UInt128 ResetToken);
 
 // The ids a client holds: one in use on each path, the rest spare. No two paths share one.
 [FramePath]
 internal sealed class HeldIds
 {
-    // One in use, and one for each second a client looks for a way before it gives up.
+    // One in use, and one for each second of the 20 a client usually looks for a way before it gives up.
     public const int Limit = 21;
     const int MostPending = 2 * Limit;
 
@@ -17,10 +15,9 @@ internal sealed class HeldIds
     readonly Queue<long> toRetire = new();
     readonly IntervalSet seen = new();
 
-    public HeldIds(ReadOnlySpan<ulong> issued)
+    public HeldIds(ReadOnlySpan<PathId> issued)
     {
-        for (var i = 0; i < issued.Length; i++)
-            spare.Add(new PathId(i, issued[i]));
+        spare.AddRange(issued);
         seen.Add(0, issued.Length);
     }
 
@@ -105,17 +102,11 @@ internal sealed class HeldIds
     }
 }
 
-internal readonly record struct IssuedId(long Sequence, ulong Value, UInt128 Token);
-
 // The ids a server accepts for one client. Each one retired is replaced, so that as many stay usable.
 [FramePath]
-internal sealed class IssuedIds(
-    ReadOnlySpan<ulong> first,
-    IIdRegistry registry,
-    EntropySource entropy
-)
+internal sealed class IssuedIds(ReadOnlySpan<PathId> first, IIdRegistry registry)
 {
-    readonly List<IssuedId> live = Number(first);
+    readonly List<PathId> live = [.. first];
     readonly Queue<long> toSend = new();
     long next = first.Length;
     long sent = first.Length;
@@ -139,18 +130,14 @@ internal sealed class IssuedIds(
             if (live[i].Sequence != sequence)
                 continue;
             registry.Remove(live[i].Value);
-            var value = registry.Issue();
-            Span<byte> token = stackalloc byte[16];
-            entropy(token);
             toSend.Enqueue(next);
-            live[i] = new IssuedId(next++, value, BinaryPrimitives.ReadUInt128BigEndian(token));
+            live[i] = registry.Issue(next++);
             break;
         }
         return null;
     }
 
-    // An id sent again carries the token it had: another one would make it a different id to the peer.
-    public bool TryTakeNew(out IssuedId id)
+    public bool TryTakeNew(out PathId id)
     {
         while (toSend.TryDequeue(out var sequence))
         {
@@ -169,7 +156,7 @@ internal sealed class IssuedIds(
             toSend.Enqueue(sequence);
     }
 
-    bool TryFind(long sequence, out IssuedId id)
+    bool TryFind(long sequence, out PathId id)
     {
         foreach (var one in live)
             if (one.Sequence == sequence)
@@ -187,19 +174,11 @@ internal sealed class IssuedIds(
             registry.Remove(id.Value);
         live.Clear();
     }
-
-    static List<IssuedId> Number(ReadOnlySpan<ulong> values)
-    {
-        var numbered = new List<IssuedId>(values.Length);
-        foreach (var value in values)
-            numbered.Add(new IssuedId(numbered.Count, value, Token: 0));
-        return numbered;
-    }
 }
 
 internal interface IIdRegistry
 {
-    ulong Issue();
+    PathId Issue(long sequence);
 
     void Remove(ulong id);
 }

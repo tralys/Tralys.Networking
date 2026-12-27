@@ -1,10 +1,10 @@
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net.Sockets;
 using Tralys.Networking.Boundary;
 using Tralys.Networking.Dialling;
 using Tralys.Networking.Links;
 using Tralys.Networking.Packets;
+using Tralys.Networking.Paths;
 using Tralys.Networking.Udp;
 
 namespace Tralys.Networking.Endpoints;
@@ -26,7 +26,9 @@ internal sealed class ServerWorker : Worker<ServerSession>
     readonly IUdpPort? socket;
     readonly ConcurrentQueue<Accepted> accepted = new();
     readonly Dictionary<ulong, ServerSession> byId = [];
-    readonly byte[] idBytes = new byte[ShortPacket.IdSize];
+    readonly IdKey idKey;
+    readonly ResetLimit? resets;
+    readonly byte[] reset = new byte[StatelessReset.Largest];
     readonly long mostReceived;
     long numbered;
     CloseWord drain;
@@ -47,10 +49,23 @@ internal sealed class ServerWorker : Worker<ServerSession>
         PublishedPort = socket is null
             ? (ushort)0
             : options.PublishedUdpPorts?[number] ?? (ushort)socket.Port;
+        idKey = MakeIdKey(options, socket?.Port ?? 0);
+        resets = options.ResetKey.IsEmpty ? null : new ResetLimit(Clock.Now);
         mostReceived = options.ReceiveMemory / options.Workers / Block.Size;
         numbered = number;
     }
 
+    // Without a key clients get tokens all the same, and they have to be such as nobody can guess.
+    static IdKey MakeIdKey(NetServerOptions options, int port)
+    {
+        if (!options.ResetKey.IsEmpty)
+            return new IdKey(options.ResetKey.Span, (ushort)port);
+        Span<byte> unknown = stackalloc byte[PacketSecret.Size];
+        options.Entropy(unknown);
+        return new IdKey(unknown, (ushort)port);
+    }
+
+    public long SilenceLimit => options.SilenceLimitMicros;
     public NetLimits BeforeLogin => options.BeforeLogin;
     public NetLimits AfterLogin => options.AfterLogin;
     public EntropySource Entropy => options.Entropy;
@@ -98,14 +113,13 @@ internal sealed class ServerWorker : Worker<ServerSession>
         return refusal;
     }
 
-    public ulong IssueId(ServerSession session)
+    public PathId IssueId(ServerSession session, long sequence)
     {
         while (true)
         {
-            Entropy(idBytes);
-            var id = BinaryPrimitives.ReadUInt64BigEndian(idBytes);
+            var id = idKey.Draw(Entropy);
             if (byId.TryAdd(id, session))
-                return id;
+                return new PathId(sequence, id, idKey.TokenOf(id));
         }
     }
 
@@ -167,6 +181,7 @@ internal sealed class ServerWorker : Worker<ServerSession>
         )
         {
             CertifiedName = client.CertifiedName,
+            SilenceLimit = options.SilenceLimit,
         };
         var session = new ServerSession(this, client, connection, now);
         Add(session);
@@ -187,6 +202,7 @@ internal sealed class ServerWorker : Worker<ServerSession>
             if (!byId.TryGetValue(id, out var session))
             {
                 Counters.Add(Counted.UnknownIds);
+                TellForgotten(Incoming.AsSpan(0, length), id, from, now);
                 continue;
             }
             try
@@ -205,6 +221,21 @@ internal sealed class ServerWorker : Worker<ServerSession>
         options.Log?.Invoke(
             $"the system took the socket of UDP port {socket.Port} away: its players are lost, and whoever comes stays on TLS until there is a new server"
         );
+    }
+
+    // Never for an id that somebody here still has: its token would end that session.
+    void TellForgotten(ReadOnlySpan<byte> packet, ulong id, NetAddress from, long now)
+    {
+        if (
+            resets is null
+            || StatelessReset.SizeFor(packet) is not (> 0 and var size)
+            || !idKey.HasDrawn(id)
+            || !resets.TrySpend(id, now)
+        )
+            return;
+        var told = reset.AsSpan(0, size);
+        StatelessReset.Write(told, idKey.TokenOf(id), Entropy);
+        Send(told, from);
     }
 
     // Too much waits for the loop: whoever has sent most of it goes, those not logged in first.
@@ -238,6 +269,7 @@ internal sealed class ServerWorker : Worker<ServerSession>
     {
         LetGoAccepted();
         socket?.Dispose();
+        idKey.Dispose();
         // Even without a drain: the loop may be asleep, and nobody else is left to wake it.
         Lane.MarkDrained();
     }

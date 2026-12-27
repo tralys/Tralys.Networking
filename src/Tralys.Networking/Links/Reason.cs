@@ -8,6 +8,7 @@ internal static class Reason
     public const string NoAnswer = "no answer in time";
     public const string HungUp = "the server hung up without saying why";
     public const string NotOurs = "what answered does not speak this protocol";
+    public const string Forgotten = "the server no longer knows of this login";
 
     const int MostChars = 200;
 

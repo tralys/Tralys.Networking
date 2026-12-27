@@ -10,6 +10,9 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
 {
     const long MostFailures = 1L << 52;
 
+    // The 5 s a client waits longer than its server, and as much again since it counts from a packet of its own.
+    const long ClientAsksLonger = 10 * Micros.Second;
+
     readonly PacketSealer sealer;
     readonly PacketOpener opener;
     readonly PathRules paths;
@@ -17,6 +20,7 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
     readonly AckTracker acks = new();
     readonly LossRecovery recovery;
     readonly SilenceMeter silence;
+    readonly long silenceLimit;
     long newestUseful = -1;
     long firstReceived = Micros.Never;
     long packetsReceived;
@@ -35,6 +39,7 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
         speed = setup.Speed;
         recovery = new LossRecovery(speed, this, setup.Entropy, setup.FirstNumber);
         silence = setup.Silence;
+        silenceLimit = setup.SilenceLimit;
         At = setup.Dials ? Stage.Dialling : Stage.Open;
     }
 
@@ -179,6 +184,8 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
             return null;
         var isAnybodyThere = Ending == SessionEnding.Said;
         Ending = SessionEnding.HandedOver;
+        var number = recovery.TakeNumber(now);
+        recovery.LetGo();
         return new ClosedSession(
             new ClosedSetup
             {
@@ -186,10 +193,11 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
                 Opener = opener,
                 Paths = paths,
                 Reason = Why.Code,
-                NextNumber = recovery.TakeNumber(now),
+                NextNumber = number,
                 IsServer = IsServer,
                 Now = now,
                 TellsEvery = isAnybodyThere ? recovery.RoundTrip.Timeout : Micros.Never,
+                KeptFor = ClientAsksLonger + (IsServer && isAnybodyThere ? silenceLimit : 0),
             }
         );
     }

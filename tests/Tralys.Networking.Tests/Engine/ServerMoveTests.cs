@@ -140,7 +140,7 @@ public class ServerMoveTests
     static ServerPaths ProvenAt(Route first)
     {
         var entropy = new EntropySource(new SimRandom(1).Fill);
-        return new(first, new IssuedIds(End.FirstIds, new CountingIds(), entropy), entropy);
+        return new(first, new IssuedIds(End.Numbered(End.FirstIds), new CountingIds()), entropy);
     }
 
     static PathMove? Prove(ServerPaths paths, Route route, long now, int timeout = 100, long id = 0)

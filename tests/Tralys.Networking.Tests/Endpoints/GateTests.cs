@@ -250,6 +250,28 @@ public class GateTests
 
     [Test]
     [DisplayName(
+        "H4: however many are over, an address may pass its share while those still there leave half of the places free, and no longer"
+    )]
+    public async Task OverMakesNothingShort()
+    {
+        var gate = Gate(new GateLimits(1_000, 1_000, 1_000), new GateLimits(200, 200, 16));
+        for (var i = 0; i < 150; i++)
+            Enter(gate, V4(i), hasSpoken: true).EndSession();
+        var players = Enumerable.Range(0, 130).Count(_ => TryEnter(gate));
+
+        await Assert.That(gate.Held).IsLessThanOrEqualTo(200);
+        await Assert.That(players).IsEqualTo(100);
+
+        static bool TryEnter(AcceptGate gate)
+        {
+            var player = gate.TryEnter(V4(1, third: 9), hasSpoken: true);
+            player?.EndHandshake();
+            return player is not null;
+        }
+    }
+
+    [Test]
+    [DisplayName(
         "H4: whoever is over holds a place only until somebody wants it, the one that ended first before all others, and is not counted meanwhile"
     )]
     public async Task OverGoesFirst()

@@ -23,6 +23,7 @@ static unsafe partial class NativeJudge
         public fixed byte ServerId[8];
         public fixed byte SendVector[12];
         public fixed byte ReceiveVector[12];
+        public fixed byte ServerToken[16];
         public ulong Window;
         public ulong PeerWindow;
         public ulong Now;
@@ -45,10 +46,22 @@ static unsafe partial class NativeJudge
     public static partial int Read(nint judge, byte* packet, ulong length, int path, ulong now);
 
     [LibraryImport(Library, EntryPoint = "judge_give")]
-    public static partial int Give(nint judge, ulong sequence, byte* id);
+    public static partial int Give(nint judge, ulong sequence, byte* id, byte* token);
 
     [LibraryImport(Library, EntryPoint = "judge_move")]
     public static partial int Move(nint judge, int path, ulong now);
+
+    [LibraryImport(Library, EntryPoint = "judge_is_draining")]
+    public static partial int IsDraining(nint judge);
+
+    [LibraryImport(Library, EntryPoint = "judge_reset")]
+    public static partial long WriteReset(
+        byte* packet,
+        ulong length,
+        byte* token,
+        byte* random,
+        ulong randomLength
+    );
 
     [LibraryImport(Library, EntryPoint = "judge_close_code")]
     public static partial ulong CloseCode(int error);

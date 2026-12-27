@@ -8,12 +8,12 @@ public class DialledPathTests
     const long Second = Micros.Second;
 
     readonly CountedSockets sockets = new();
-    readonly SilenceMeter silence = new(0, isServer: false);
+    readonly SilenceMeter silence = new(0, givesUpAfter: 20 * Second);
 
     ClientPaths Paths(long? dialsFrom = null) =>
         new(
             sockets,
-            new HeldIds(End.FirstIds),
+            new HeldIds(End.Numbered(End.FirstIds)),
             silence,
             0,
             false,
@@ -64,7 +64,7 @@ public class DialledPathTests
     {
         var paths = new ClientPaths(
             sockets,
-            new HeldIds([1]),
+            new HeldIds(End.Numbered(1)),
             silence,
             0,
             false,
@@ -96,9 +96,12 @@ public class DialledPathTests
         var paths = Paths();
         for (var now = 0L; now < Second; now += 100 * Micros.Millisecond)
         {
+            silence.Declare(now);
             paths.OnSilent(now);
+            silence.OnHeard(now);
             paths.OnHeard();
         }
+        silence.Declare(Second - 1);
         paths.OnSilent(Second - 1);
         var early = sockets.Opened;
         var next = paths.Deadline(0);
@@ -107,6 +110,39 @@ public class DialledPathTests
         await Assert.That(early).IsEqualTo(1);
         await Assert.That(next).IsEqualTo(Second);
         await Assert.That(sockets.Opened).IsEqualTo(2);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: after a search of ten minutes that has three ids left, a report opens a socket at once and has it ask every 250 ms, and one a second later leaves the last ids alone"
+    )]
+    public async Task ReportWithFewIds()
+    {
+        const long hour = 3_600 * Second;
+        var patient = new SilenceMeter(0, givesUpAfter: hour);
+        var paths = new ClientPaths(
+            sockets,
+            new HeldIds(End.Numbered(1, 2, 3, 4, 5)),
+            patient,
+            0,
+            false,
+            new SimRandom(1).Fill
+        );
+        patient.Declare(0);
+        paths.OnSilent(0);
+        Asked(paths, 0);
+        paths.OnTime(0, 599 * Second);
+        Asked(paths, 599 * Second);
+        var before = sockets.Kept;
+        paths.OnSilent(600 * Second);
+        var atOnce = sockets.Kept - before;
+        Asked(paths, 600 * Second);
+        var asksAgain = paths.Deadline(0) - (600 * Second);
+        paths.OnSilent(601 * Second);
+        var later = sockets.Kept - before;
+
+        await Assert.That((before, atOnce, later)).IsEqualTo((2, 1, 1));
+        await Assert.That(asksAgain).IsEqualTo(250 * Micros.Millisecond);
     }
 
     [Test]

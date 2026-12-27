@@ -6,10 +6,13 @@ internal sealed class RoundTrip
     public const long MaxAckDelay = 25 * Micros.Millisecond;
     public const long Initial = 333 * Micros.Millisecond;
     const int PausesUntilAnyCounts = 2;
+    const int SilencesUntilAnyCounts = 3;
 
     long trustedFrom;
     bool hasTrusted;
     int pauses;
+    int silences;
+    long silentUntil;
 
     public bool IsMeasured => MeasuredAt < Micros.Never;
     public long MeasuredAt { get; private set; } = Micros.Never;
@@ -47,9 +50,16 @@ internal sealed class RoundTrip
         hasTrusted &= !runsRarely;
     }
 
+    // `next` is what goes out first after it.
+    public void OnSilenceOver(long next) => (silentUntil, silences) = (next, silences + 1);
+
     // False when the sample says nothing. `sentAs` is the place of what was answered among all that went out.
     public bool TryAdd(long sentAs, long sample, long ackDelay, long now)
     {
+        var isIntoSilence = sentAs < silentUntil;
+        // It may have waited for as long as the other side was held, but somebody always silent gets nothing better.
+        if (isIntoSilence && silences < SilencesUntilAnyCounts)
+            return false;
         var isTrusted = sentAs >= trustedFrom;
         // Whoever is paused between any two pumps gets nothing better.
         if (!isTrusted && (hasTrusted || pauses < PausesUntilAnyCounts))
@@ -57,6 +67,8 @@ internal sealed class RoundTrip
         if (isTrusted && !hasTrusted)
             Restart(Smoothed);
         hasTrusted |= isTrusted;
+        if (!isIntoSilence)
+            silences = 0;
         Add(sample, Math.Min(ackDelay, MaxAckDelay), now);
         return true;
     }

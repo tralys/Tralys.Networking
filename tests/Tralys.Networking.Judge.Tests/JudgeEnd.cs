@@ -63,17 +63,24 @@ sealed unsafe class JudgeEnd : IPeer
             Now = 0,
             PeerIds = HeldIds.Limit,
         };
-        BinaryPrimitives.WriteUInt64BigEndian(new Span<byte>(setup.ServerId, 8), End.FirstIds[0]);
+        var ids = End.Numbered(End.FirstIds);
+        BinaryPrimitives.WriteUInt64BigEndian(new Span<byte>(setup.ServerId, 8), ids[0].Value);
+        BinaryPrimitives.WriteUInt128BigEndian(
+            new Span<byte>(setup.ServerToken, 16),
+            ids[0].ResetToken
+        );
         send.Vector.CopyTo(new Span<byte>(setup.SendVector, 12));
         receive.Vector.CopyTo(new Span<byte>(setup.ReceiveVector, 12));
         judge = NativeJudge.New(&setup, &calls, GCHandle.ToIntPtr(self));
         if (judge == 0)
             throw new InvalidOperationException("ngtcp2 refused the setup");
         var id = stackalloc byte[8];
+        var token = stackalloc byte[16];
         for (var i = 1; i <= GivenIds && !isServer && !holdsOneId; i++)
         {
-            BinaryPrimitives.WriteUInt64BigEndian(new Span<byte>(id, 8), End.FirstIds[i]);
-            Check(NativeJudge.Give(judge, (ulong)i, id));
+            BinaryPrimitives.WriteUInt64BigEndian(new Span<byte>(id, 8), ids[i].Value);
+            BinaryPrimitives.WriteUInt128BigEndian(new Span<byte>(token, 16), ids[i].ResetToken);
+            Check(NativeJudge.Give(judge, (ulong)i, id, token));
         }
     }
 
@@ -111,6 +118,37 @@ sealed unsafe class JudgeEnd : IPeer
 
     public void Read(ReadOnlySpan<byte> packet, int path, long now) =>
         Check(TryRead(packet, path, now));
+
+    public bool IsEndedBy(ReadOnlySpan<byte> packet, long now)
+    {
+        TryRead(packet, 0, now);
+        return NativeJudge.IsDraining(judge) != 0;
+    }
+
+    public static byte[] WriteReset(int length, UInt128 token, SimRandom rng)
+    {
+        var packet = new byte[length];
+        Span<byte> tokenBytes = stackalloc byte[16];
+        BinaryPrimitives.WriteUInt128BigEndian(tokenBytes, token);
+        var random = new byte[length];
+        rng.Fill(random);
+        fixed (
+            byte* target = packet,
+                from = tokenBytes,
+                unpredictable = random
+        )
+            Check(
+                (int)
+                    NativeJudge.WriteReset(
+                        target,
+                        (ulong)length,
+                        from,
+                        unpredictable,
+                        (ulong)length
+                    )
+            );
+        return packet;
+    }
 
     // The code it would close with, or null when it has no complaint.
     public long? CloseCodeFor(ReadOnlySpan<byte> packet, long now) =>

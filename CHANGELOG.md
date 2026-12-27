@@ -7,8 +7,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- The protocol is version 2. A client of 0.1.0 is refused by a server of this version, and the other way round, with
+  `NetReason.Outdated`: update both together.
+- `NetTiming.ServerSilence` and `NetTiming.ClientSilence` are gone, since a server now sets how long it waits. Read
+  `Connection.SilenceLimit` instead, which says at either end how long that end waits.
+- `DownCause` has a new value, `Forgotten`. A client that handles each cause by itself should log in again on it.
+
 ### Added
 
+- `NetServerOptions.SilenceLimit`: how long a client may be silent before its connection is Down, from 10 seconds to 24
+  hours and 15 seconds unless set. Clients learn it as they log in, and wait five seconds longer. With a long one a
+  breakpoint ends no session, on any carrier.
+- `NetServerOptions.ResetKey`: with it, clients on UDP learn that their server restarted about a second after it runs
+  again, where they waited 20 seconds. Their connection is Down with `DownCause.Forgotten`. Each server needs a key of its
+  own, and the same one after each start.
 - `Connection.Fits`: whether a message can be appended without closing anybody. A server that asks first loses no player to
   `DownCause.Overflow` when a crowd's network stalls: those who take nothing are refused first, and the others go on.
 - `LinkStats` tells of both directions: `BytesSent`, `BytesReceived`, `PacketsReceived` and `PacketsMissed`, which is what
@@ -20,6 +34,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `LinkStats.PacketsSent` counts packets. It counted their numbers, of which one in 256 is left out on purpose.
+- A server goes on telling a client that missed its goodbye for as long as that client may look for it, not for 10 seconds.
+- After 20 seconds of silence both ends ask less and less often whether the other is there. A network change that is
+  reported is still acted on at once.
+- What was sent into a silence no longer counts as a round trip when it is answered.
+- On a `SimNetwork` what a client sends while its server is away reaches one that has the port by the time it arrives.
 
 ## [0.1.0] - 2026-12-25
 

@@ -341,6 +341,37 @@ public class LimitTests
     }
 
     [Test]
+    [DisplayName(
+        "M6: an answer to what was sent into a silence is no round trip, unless three silences in a row have brought nothing better"
+    )]
+    public async Task IntoSilence()
+    {
+        var roundTrip = new RoundTrip();
+        var sent = 0L;
+        roundTrip.TryAdd(sent, 40 * Ms, 0, 0);
+        var first = AfterSilences(4);
+        var better = roundTrip.TryAdd(sent, 40 * Ms, 0, 0);
+        var second = AfterSilences(1);
+
+        await Assert
+            .That(first)
+            .IsEquivalentTo([false, false, true, true], CollectionOrdering.Matching);
+        await Assert.That(better).IsTrue();
+        await Assert.That(second.Single()).IsFalse();
+
+        List<bool> AfterSilences(int count)
+        {
+            var taken = new List<bool>();
+            for (var i = 0; i < count; i++)
+            {
+                roundTrip.OnSilenceOver(++sent);
+                taken.Add(roundTrip.TryAdd(sent - 1, 9_000 * Ms, 0, 0));
+            }
+            return taken;
+        }
+    }
+
+    [Test]
     [DisplayName("RFC 9002 §6.2.1: an ack of data ends the doubling")]
     public async Task AckEndsBackoff()
     {

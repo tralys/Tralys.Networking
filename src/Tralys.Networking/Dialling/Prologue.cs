@@ -26,7 +26,7 @@ internal sealed record Hello(
 
 internal sealed record UdpOffer(
     ushort Port,
-    ulong[] Ids,
+    PathId[] Ids,
     PacketSecret ClientSecret,
     PacketSecret ServerSecret
 ) : IDisposable
@@ -38,12 +38,12 @@ internal sealed record UdpOffer(
     }
 }
 
-internal sealed record Welcome(ushort Version, uint Window, UdpOffer? Udp);
+internal sealed record Welcome(ushort Version, uint Window, long SilenceLimit, UdpOffer? Udp);
 
 // What every TLS and WebSocket link opens with. A client of any age must be able to read a Hello's answer, so Hello and Refuse never change.
 internal static class Prologue
 {
-    public const ushort Version = 1;
+    public const ushort Version = 2;
     public const int HeaderSize = 8;
     public const int LargestBody = 4_096;
     public const int MostBuildIdBytes = 64;
@@ -61,7 +61,7 @@ internal static class Prologue
         kind switch
         {
             PrologueKind.Hello => LargestBody,
-            PrologueKind.Welcome => 256,
+            PrologueKind.Welcome => 1_024,
             PrologueKind.Refuse => 1_024,
             PrologueKind.Choice => 1,
             PrologueKind.Started => 0,
@@ -96,8 +96,9 @@ internal static class Prologue
     public static byte[] Write(
         ushort version,
         uint window,
+        long silenceLimit,
         ushort udpPort,
-        ReadOnlySpan<ulong> ids,
+        ReadOnlySpan<PathId> ids,
         EntropySource entropy,
         out UdpOffer? offer
     )
@@ -105,12 +106,16 @@ internal static class Prologue
         var body = new BodyWriter(new byte[LimitOf(PrologueKind.Welcome)]);
         body.Put(version);
         body.Put(window);
+        body.Put((uint)(silenceLimit / Micros.Millisecond));
         body.Put(udpPort);
         offer = null;
         if (udpPort != 0)
         {
             foreach (var id in ids)
-                body.Put(id);
+            {
+                body.Put(id.Value);
+                body.Put(id.ResetToken);
+            }
             var client = body.Take(PacketSecret.Size);
             var server = body.Take(PacketSecret.Size);
             entropy(client);
@@ -172,15 +177,22 @@ internal static class Prologue
         if (
             !body.TryRead(out ushort version)
             || !body.TryRead(out uint window)
+            || !body.TryRead(out uint milliseconds)
             || !body.TryRead(out ushort port)
         )
             return null;
+        var silenceLimit = milliseconds * Micros.Millisecond;
+        if (!NetTiming.IsSilenceLimit(silenceLimit))
+            return null;
         if (port == 0)
-            return new Welcome(version, window, null);
-        var ids = new ulong[HeldIds.Limit];
-        foreach (ref var id in ids.AsSpan())
-            if (!body.TryRead(out id))
+            return new Welcome(version, window, silenceLimit, null);
+        var ids = new PathId[HeldIds.Limit];
+        for (var i = 0; i < ids.Length; i++)
+        {
+            if (!body.TryRead(out ulong id) || !body.TryRead(out UInt128 token))
                 return null;
+            ids[i] = new PathId(i, id, token);
+        }
         if (
             !body.TryTake(PacketSecret.Size, out var client)
             || !body.TryTake(PacketSecret.Size, out var server)
@@ -188,7 +200,7 @@ internal static class Prologue
             return null;
         var offer = new UdpOffer(port, ids, new PacketSecret(client), new PacketSecret(server));
         CryptographicOperations.ZeroMemory(bytes);
-        return new Welcome(version, window, offer);
+        return new Welcome(version, window, silenceLimit, offer);
     }
 
     public static Refusal? ReadRefusal(ReadOnlySpan<byte> bytes)
@@ -239,6 +251,9 @@ internal static class Prologue
 
         public void Put(ulong value) =>
             BinaryPrimitives.WriteUInt64BigEndian(Take(sizeof(ulong)), value);
+
+        public void Put(UInt128 value) =>
+            BinaryPrimitives.WriteUInt128BigEndian(Take(StatelessReset.TokenSize), value);
 
         public void PutBytes(scoped ReadOnlySpan<byte> bytes)
         {
@@ -295,6 +310,14 @@ internal static class Prologue
         {
             value = TryTake(sizeof(ulong), out var part)
                 ? BinaryPrimitives.ReadUInt64BigEndian(part)
+                : default;
+            return part.Length > 0;
+        }
+
+        public bool TryRead(out UInt128 value)
+        {
+            value = TryTake(StatelessReset.TokenSize, out var part)
+                ? BinaryPrimitives.ReadUInt128BigEndian(part)
                 : default;
             return part.Length > 0;
         }

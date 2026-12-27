@@ -817,8 +817,9 @@ public class EndpointTests
             Prologue.Write(
                 Prologue.Version,
                 65_536,
+                15 * Micros.Second,
                 udpPort: 1,
-                new ulong[HeldIds.Limit],
+                new PathId[HeldIds.Limit],
                 bytes => bytes.Fill(0xAB),
                 out _
             )
@@ -1317,6 +1318,8 @@ public class EndpointTests
     [Arguments("NotLoggedIn")]
     [Arguments("Certificate")]
     [Arguments("UdpAddresses")]
+    [Arguments("SilenceLimit")]
+    [Arguments("ResetKey")]
     public async Task Validates(string setting)
     {
         using var certificates = new Certificates();
@@ -1342,6 +1345,8 @@ public class EndpointTests
             "BeforeLogin" => options with { BeforeLogin = new NetLimits(1_000, 8_000, 100_000) },
             "ReceivedBytes" => options with { ReceivedBytes = 65_536 },
             "UdpAddresses" => options with { UdpAddresses = [IPAddress.Any, IPAddress.Loopback] },
+            "SilenceLimit" => options with { SilenceLimit = TimeSpan.FromSeconds(9.9) },
+            "ResetKey" => options with { ResetKey = new byte[31] },
             _ => options with { Certificate = expired },
         };
 

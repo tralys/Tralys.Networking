@@ -195,13 +195,18 @@ public class SimTests
 
     [Test]
     [DisplayName(
-        "M5: with the network gone for good the server ends 15 s and the client 20 s after silence began, UDP passing: $passesUdp"
+        "M5: with the network gone for good the server ends the $limit s it was set to after silence began, and the client 5 s later, as each says of itself, UDP passing: $passesUdp"
     )]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task GivesUp(bool passesUdp)
+    [Arguments(true, 15)]
+    [Arguments(false, 15)]
+    [Arguments(true, 10)]
+    [Arguments(false, 25)]
+    public async Task GivesUp(bool passesUdp, int limit)
     {
-        using var place = new SimPlace(35);
+        using var place = new SimPlace(
+            35,
+            options => options with { SilenceLimit = TimeSpan.FromSeconds(limit) }
+        );
         var client = place.Connect(wifi with { PassesUdp = passesUdp });
         var atServer = place.LogIn(client);
         place.Pass(TimeSpan.FromSeconds(1));
@@ -212,8 +217,10 @@ public class SimTests
         var untilClient = untilServer + place.Until(() => client.IsDown);
 
         // On TLS silence begins once nothing has come for a second.
-        await Assert.That(untilServer.TotalSeconds).IsBetween(14.9, 16.1);
-        await Assert.That(untilClient.TotalSeconds).IsBetween(19.9, 21.1);
+        await Assert.That(untilServer.TotalSeconds).IsBetween(limit - 0.1, limit + 1.1);
+        await Assert.That(untilClient.TotalSeconds).IsBetween(limit + 4.9, limit + 6.1);
+        await Assert.That(atServer.SilenceLimit.TotalSeconds).IsEqualTo(limit);
+        await Assert.That(client.Connection.SilenceLimit.TotalSeconds).IsEqualTo(limit + 5);
         await Assert.That(place.AtServer[^1].Cause).IsEqualTo(DownCause.Timeout);
         await Assert.That(client.Heard[^1].Cause).IsEqualTo(DownCause.Timeout);
     }
@@ -246,15 +253,28 @@ public class SimTests
     }
 
     [Test]
-    [DisplayName("C3: a client that missed the goodbye hears it when it speaks again")]
-    public async Task MissedGoodbye()
+    [DisplayName(
+        "C3: a client that missed the goodbye hears its reason when it is back $away s later, for as long as it looks for a server whose limit is $limit s"
+    )]
+    [Arguments(1, 15)]
+    [Arguments(19.5, 15)]
+    [Arguments(64.5, 60)]
+    public async Task MissedGoodbye(double away, int limit)
     {
-        using var place = new SimPlace(6);
+        using var place = new SimPlace(
+            6,
+            options =>
+                options with
+                {
+                    SilenceLimit = TimeSpan.FromSeconds(limit),
+                    ResetKey = new byte[32],
+                }
+        );
         var client = place.Connect(wifi);
         var atServer = place.LogIn(client);
         client.Device.Path = wifi with { PassesUdp = false };
         atServer.Close(5, CloseMode.Abort);
-        place.Pass(TimeSpan.FromSeconds(1));
+        place.Pass(TimeSpan.FromSeconds(away));
         var counted = place.Server.Stats.Connections;
         client.Device.Path = wifi;
         var took = place.Until(() => client.IsDown);
@@ -469,6 +489,38 @@ public class SimTests
         var took = place.Until(() => place.AtServer.Has(ReceivedKind.Silent));
 
         await Assert.That(took.TotalSeconds).IsLessThan(8);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: a network reported after $away s without any, at a limit of $limit s, is used by the next socket though it is there only after the report, and so is the next one"
+    )]
+    [Arguments(300, 600)]
+    [Arguments(1_800, 3_600)]
+    public async Task ReportedLate(int away, int limit)
+    {
+        using var place = new SimPlace(
+            6,
+            options => options with { SilenceLimit = TimeSpan.FromSeconds(limit) }
+        );
+        var client = place.Connect(wifi);
+        place.LogIn(client);
+        client.Device.Path = wifi with { IsUp = false };
+        place.Pass(TimeSpan.FromSeconds(away));
+        var took = new List<double>();
+        for (var i = 0; i < 2; i++)
+        {
+            // It is there a moment after it was reported.
+            client.Client.OnNetworkChanged();
+            place.Pass(TimeSpan.FromMilliseconds(100));
+            client.Device.Roam(wifi);
+            took.Add(place.Until(() => !client.Connection.IsSilent || client.IsDown).TotalSeconds);
+            client.Device.Path = wifi with { IsUp = false };
+            place.Pass(TimeSpan.FromSeconds(60));
+        }
+
+        await Assert.That(client.IsDown).IsFalse();
+        await Assert.That(took.Max()).IsLessThan(1.2);
     }
 
     [Test]

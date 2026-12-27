@@ -11,14 +11,28 @@ sealed class SimPlace : Place<SimGuest>
 {
     static readonly TimeSpan step = TimeSpan.FromMilliseconds(5);
 
-    public SimPlace(ulong seed, Func<NetServerOptions, NetServerOptions>? change = null)
-        : this(seed, new SimTime(), change) { }
+    readonly NetServerOptions options;
 
-    SimPlace(ulong seed, SimTime time, Func<NetServerOptions, NetServerOptions>? change)
-        : this(new SimNetwork(seed, time), time, change) { }
+    // A server that guesses its pauses can be held while everybody else goes on.
+    public SimPlace(
+        ulong seed,
+        Func<NetServerOptions, NetServerOptions>? change = null,
+        bool guessesPauses = false
+    )
+        : this(seed, new SimTime(), Changed(change), guessesPauses) { }
 
-    SimPlace(SimNetwork network, SimTime time, Func<NetServerOptions, NetServerOptions>? change)
-        : base(network.Attach(Changed(change), "sim")) => (Network, Time) = (network, time);
+    SimPlace(ulong seed, SimTime time, NetServerOptions options, bool guessesPauses)
+        : this(new SimNetwork(seed, time), time, options, guessesPauses) { }
+
+    SimPlace(SimNetwork network, SimTime time, NetServerOptions options, bool guessesPauses)
+        : base(
+            network.Attach(options, "sim") is var attached && guessesPauses
+                ? attached with
+                {
+                    StoodStill = null,
+                }
+                : attached
+        ) => (Network, Time, this.options) = (network, time, options);
 
     static NetServerOptions Changed(Func<NetServerOptions, NetServerOptions>? change)
     {
@@ -50,6 +64,18 @@ sealed class SimPlace : Place<SimGuest>
         var connection = client.Connect(new NetEndpoint(host, Server.LocalEndPoint.Port), "hi"u8);
         Clients.Add(new SimGuest(device, client, [], connection));
         return Clients[^1];
+    }
+
+    public void Restart(
+        TimeSpan away = default,
+        Func<NetServerOptions, NetServerOptions>? change = null
+    )
+    {
+        var listen = Server.LocalEndPoint;
+        Server.Dispose();
+        Pass(away);
+        var next = change?.Invoke(options) ?? options;
+        Server = new NetServer(Network.Attach(next with { Listen = listen }, "sim"));
     }
 
     public void Remove(SimGuest client)

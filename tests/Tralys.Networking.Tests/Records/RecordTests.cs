@@ -224,6 +224,59 @@ public class RecordTests
     }
 
     [Test]
+    [DisplayName(
+        "T2: in a long silence pings come ever more seldom, though never over 30 s apart, and the answer to the newest proves all that was sent before"
+    )]
+    public async Task PingsInSilence()
+    {
+        var end = Told(new RecordEnd(isServer: true, silenceLimit: 4 * 3_600 * Second), Parameters);
+        end.Append(new byte[10]);
+        var pinged = new List<long>();
+        var now = 0L;
+        for (; now < 4 * 3_600 * Second; now = end.Core.Deadline(now))
+        {
+            end.Core.OnDeadline(now);
+            for (; end.Write(now) is not null; end.Core.OnWritten())
+                pinged.Add(now);
+        }
+        var longest = pinged.Zip(pinged.Skip(1), (one, next) => next - one).Max();
+        var newest = new byte[Varint.MaxSize];
+        var size = Varint.Write(newest, pinged.Count - 1);
+        end.Core.OnBytes(Record(Answer + Convert.ToHexString(newest.AsSpan(0, size))), now);
+
+        await Assert.That(longest).IsEqualTo(30 * Second);
+        await Assert.That(pinged.Count).IsLessThan(1_000);
+        await Assert.That(end.Unproven).IsEqualTo(0);
+    }
+
+    [Test]
+    [DisplayName(
+        "M6: a held peer that answers its pings one by one gives no round trip until it answers one sent since"
+    )]
+    public async Task HeldAnswers()
+    {
+        var end = Told(isServer: true, Parameters);
+        end.Write(0);
+        end.Core.OnWritten();
+        end.Core.OnBytes(Record(Answer + "00"), 40 * Ms);
+        var pings = 1;
+        for (var now = Second; now < 11 * Second; now = end.Core.Deadline(now))
+        {
+            end.Core.OnDeadline(now);
+            for (; end.Write(now) is not null; end.Core.OnWritten())
+                pings++;
+        }
+        end.Core.OnBytes(Record(Answer + "01"), 11 * Second);
+        end.Core.OnBytes(Record($"{Answer}{pings - 1:x2}"), (11 * Second) + Ms);
+        var after = end.Core.RoundTrip.Latest;
+        end.Write(12 * Second);
+        end.Core.OnBytes(Record($"{Answer}{pings:x2}"), (12 * Second) + (60 * Ms));
+
+        await Assert.That(after).IsEqualTo(40 * Ms);
+        await Assert.That(end.Core.RoundTrip.Latest).IsEqualTo(60 * Ms);
+    }
+
+    [Test]
     [DisplayName("G: a healthy link is never silent or behind, idle or talking, at $roundTrip ms")]
     [Arguments(10, 0)]
     [Arguments(300, 0)]

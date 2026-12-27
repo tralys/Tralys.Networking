@@ -14,6 +14,7 @@ public sealed record NetServerOptions
     const int UsualReceivedBytes = 8 << 20;
     const long UsualSendMemory = 768L << 20;
     const long UsualReceiveMemory = 256L << 20;
+    const int LeastResetKey = 32;
 
     readonly int? receivedBytes;
     readonly long? sendMemory;
@@ -94,6 +95,12 @@ public sealed record NetServerOptions
         init => receivedBytes = value;
     }
 
+    /// <summary>How long a client is not heard before its connection is Down, 15 seconds unless set. From 10 seconds, or a slow connection would be given up before it can find another way, to 24 hours, for a debugger that holds one side overnight. Clients learn it as they log in and wait five seconds longer, see <see cref="Connection.SilenceLimit"/>. A player who vanished holds a connection, and what was appended for it, for as long.</summary>
+    public TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>A secret with which a server that restarted tells the clients of the one before, on UDP, that their connections are gone. They are then Down at once with <see cref="DownCause.Forgotten"/>, rather than after <see cref="Connection.SilenceLimit"/>. At least 32 bytes from a random generator, kept where the next start finds them, and none unless set: then nobody is told. It works only where <see cref="UdpPorts"/> names the ports. <b>Each server needs a key of its own</b>: whoever has the key can end every connection whose packets they see, and a second server with the same key hands out what ends the connections of the first to anybody who asks (RFC 9000 §10.3.2 and §21.11).</summary>
+    public ReadOnlyMemory<byte> ResetKey { get; init; }
+
     /// <summary>The size in bytes of each UDP socket's buffers, 8 MiB unless set. The system may grant less, which is logged.</summary>
     public int SocketBuffer { get; init; } = 8 << 20;
 
@@ -106,6 +113,7 @@ public sealed record NetServerOptions
     /// <summary>Told of a fault that ended one connection and no other. Called on any thread, and must not wait or throw.</summary>
     public Action<Exception>? Faulted { get; init; }
 
+    internal long SilenceLimitMicros => SilenceLimit.Ticks / TimeSpan.TicksPerMicrosecond;
     internal Func<TimeSpan>? StoodStill { get; init; }
     internal EntropySource Entropy { get; init; } = RandomNumberGenerator.Fill;
     internal IServerNetwork Network { get; init; } = SystemNetwork.Instance;
@@ -201,6 +209,16 @@ public sealed record NetServerOptions
             UdpAddresses.DistinctBy(one => one.AddressFamily).Count() == UdpAddresses.Count,
             nameof(UdpAddresses),
             "names two addresses of one family"
+        );
+        Checks.That(
+            NetTiming.IsSilenceLimit(SilenceLimitMicros),
+            nameof(SilenceLimit),
+            "must be from 10 seconds to 24 hours"
+        );
+        Checks.That(
+            ResetKey.IsEmpty || ResetKey.Length >= LeastResetKey,
+            nameof(ResetKey),
+            $"must be at least {LeastResetKey} random bytes, or none"
         );
         Checks.Fingerprints(Fingerprints);
         BeforeLogin.Validate(nameof(BeforeLogin));

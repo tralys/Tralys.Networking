@@ -54,10 +54,13 @@ public class ReasonTests
         var (_, heard, _) = place.Connect();
         // Where TLS refuses the client before its handshake is over, it asks again for half of its time.
         place.Until(() => heard.Has(ReceivedKind.Down), seconds: 20);
+        place.Until(() => told.Any(IsWhy));
 
         await Assert.That(heard[^1].Text).IsNotEmpty();
         await Assert.That(heard[^1].Text).DoesNotContain("without saying why");
-        await Assert.That(told.Count(line => line.Contains("TLS with a client"))).IsEqualTo(1);
+        await Assert.That(told.Count(IsWhy)).IsEqualTo(1);
+
+        static bool IsWhy(string line) => line.Contains("TLS with a client");
     }
 
     [Test]

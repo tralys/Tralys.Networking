@@ -16,15 +16,16 @@ internal sealed record ClosedSetup
 
     // How long an answer takes, or never when nobody seems to be there to answer.
     public required long TellsEvery { get; init; }
+
+    public required long KeptFor { get; init; }
 }
 
 // What is left of a session this end closed. It says so again until the other side has answered, and to packets still coming in, less and less often.
 internal sealed class ClosedSession(ClosedSetup setup) : IDisposable
 {
-    const long Kept = 10 * Micros.Second;
     const int MostTold = 4;
 
-    readonly long expiresAt = setup.Now + Kept;
+    readonly long expiresAt = setup.Now + setup.KeptFor;
     long number = setup.NextNumber;
     long tellsAt = setup.TellsEvery == Micros.Never ? Micros.Never : setup.Now + setup.TellsEvery;
     int told = 1;
@@ -56,6 +57,11 @@ internal sealed class ClosedSession(ClosedSetup setup) : IDisposable
     // Opens the packet in place. An answer is smaller than three of the packets it answers, so no address needs proving first.
     public int OnPacket(Span<byte> packet, Route from, Span<byte> target)
     {
+        if (setup.Paths.IsReset(from, packet))
+        {
+            OnAnswered();
+            return 0;
+        }
         var numberAt = ShortPacket.NumberAt(hasId: setup.IsServer);
         if (
             packet.Length < numberAt
@@ -68,11 +74,16 @@ internal sealed class ClosedSession(ClosedSetup setup) : IDisposable
             && type is FrameType.CloseTransport or FrameType.CloseApplication
         )
         {
-            isAnswered = true;
-            tellsAt = Micros.Never;
+            OnAnswered();
             return 0;
         }
         return BitOperations.IsPow2(++heard) ? Write(target, from) : 0;
+    }
+
+    void OnAnswered()
+    {
+        isAnswered = true;
+        tellsAt = Micros.Never;
     }
 
     int Write(Span<byte> target, Route to) =>
