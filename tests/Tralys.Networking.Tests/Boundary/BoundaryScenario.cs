@@ -7,6 +7,7 @@ sealed class LoopResult
 {
     public int Ups;
     public int Downs;
+    public int Messages;
     public CloseWord Why;
     public long Accepted;
     public long FlushedBeforeClose;
@@ -182,6 +183,8 @@ abstract class BoundaryScenario : Scenario
                     arrival.History == Carriers[link.Number].Link.History,
                     "Down without its history"
                 );
+                if (arrival.History is { } history)
+                    Model.PlainGet(ref history.EndedAt);
                 break;
             case ReceivedKind.Message:
                 Span<byte> payload = stackalloc byte[1];
@@ -192,6 +195,7 @@ abstract class BoundaryScenario : Scenario
                     "a message was lost, repeated, overwritten or out of order"
                 );
                 known += 16;
+                result.Messages++;
                 break;
             default:
                 result.IsBehind = link.IsBehind;

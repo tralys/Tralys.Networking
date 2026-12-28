@@ -55,16 +55,20 @@ public class LagTests
         var before = IsBehindAt(deadline - 1);
         var after = IsBehindAt(deadline);
         Send(998);
-        Confirm(1_000);
-        var waiting200 = sender.Lag.IsBehind;
+        Pass(11 * Ms);
+        Send(998);
+        Pass((40 + 100 - 11) * Ms);
         Confirm(2_000);
-        var waitingNothing = sender.Lag.IsBehind;
+        var waiting100 = sender.Lag.IsBehind;
+        Pass((11 - 1) * Ms);
+        Confirm(3_000);
+        var waiting99 = sender.Lag.IsBehind;
 
         await Assert.That(deadline).IsEqualTo((540 * Ms) + 1);
         await Assert.That(before).IsFalse();
         await Assert.That(after).IsTrue();
-        await Assert.That(waiting200).IsTrue();
-        await Assert.That(waitingNothing).IsFalse();
+        await Assert.That(waiting100).IsTrue();
+        await Assert.That(waiting99).IsFalse();
     }
 
     [Test]

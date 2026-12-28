@@ -75,9 +75,9 @@ public class MisuseTests
             IsBackground = true,
         };
         parked.Start();
-        while (!parked.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin))
-            Thread.Yield();
+        var fellAsleep = parked.FallsAsleep();
 
+        await Assert.That(fellAsleep).IsTrue();
         await Assert
             .That(() => server.PumpWorker(0))
             .Throws<InvalidOperationException>()

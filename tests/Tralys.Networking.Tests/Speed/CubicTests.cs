@@ -403,23 +403,16 @@ public class CubicTests
     public async Task Tries(bool isPoliced)
     {
         var history = new History(clock: null);
-        var tries = new Cubic { History = history };
-        for (var i = 0; i < 40; i++)
-            Settle(isLost: false);
-        long before;
-        do
-        {
-            before = tries.Window;
-            Settle(isLost: true);
-        } while (tries.Window <= before);
+        var (tries, before) = BeginTrial(history);
         var tried = tries.Window;
         var sent = new List<SettledPacket>();
+        var meanwhile = new List<long>();
         for (var i = 0; i < 32; i++)
         {
             sent.Add(Packet());
             tries.OnSent(Datagram, 100_000, now);
+            meanwhile.Add(tries.Window);
         }
-        var meanwhile = tries.Window;
         Pass(RoundTripTime);
         foreach (var packet in sent)
             if (isPoliced)
@@ -427,23 +420,97 @@ public class CubicTests
             else
                 tries.OnAcknowledged([packet], roundTrip, true, now);
 
+        await Assert.That(before).IsGreaterThan(4 * Datagram);
         await Assert.That(tried).IsEqualTo(2 * before);
-        await Assert.That(meanwhile).IsEqualTo(before);
+        await Assert.That(meanwhile[^2]).IsEqualTo(tried);
+        await Assert.That(meanwhile[^1]).IsEqualTo(before);
         await Assert.That(tries.Window).IsEqualTo(isPoliced ? before : tried);
         await Assert
             .That(history[^1].What)
             .IsEqualTo(isPoliced ? Decision.TrialPoliced : Decision.TrialLossy);
+    }
 
-        void Settle(bool isLost)
-        {
-            Pass(RoundTripTime);
-            roundTrip.TryAdd(0, RoundTripTime, 0, now);
-            tries.OnSent(Datagram, 100_000, now);
-            tries.OnHeldBack(now);
-            if (isLost)
-                tries.OnLost([Packet()], false, now);
-            else
-                tries.OnAcknowledged([Packet()], roundTrip, true, now);
-        }
+    [Test]
+    [DisplayName(
+        "§8.3: a trial that a policer ends before all of it has left leaves the window as it was"
+    )]
+    public async Task FailsEarly()
+    {
+        var (tries, before) = BeginTrial(new History(clock: null));
+        var sent = Enumerable.Range(0, 10).Select(_ => Packet()).ToList();
+        sent.ForEach(_ => tries.OnSent(Datagram, 100_000, now));
+        Pass(RoundTripTime);
+        sent.ForEach(packet => tries.OnLost([packet], false, now));
+
+        await Assert.That(tries.Window).IsEqualTo(before);
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.2: a session that collapses while it tries a higher speed starts slowly from there, not at the pace after a loss"
+    )]
+    public async Task CollapsesOnTrial()
+    {
+        var history = new History(clock: null);
+        var (tries, _) = BeginTrial(history);
+        var lost = Packet();
+        tries.OnSent(Datagram, 100_000, now);
+        Pass(10 * RoundTripTime);
+        tries.OnLost([lost], isPersistent: true, now);
+        var collapsed = tries.Window;
+        for (var i = 0; i < 4; i++)
+            Settle(tries, isLost: false);
+
+        await Assert.That(collapsed).IsEqualTo(2 * Datagram);
+        await Assert.That(tries.Window).IsEqualTo(6 * Datagram);
+        await Assert
+            .That((history[^2].What, history[^1].What))
+            .IsEqualTo((Decision.TrialVoid, Decision.Collapsed));
+    }
+
+    [Test]
+    [DisplayName(
+        "§8.3: a loss that the kept window holds against is no slowdown, nor is one taken back when the packet turns up"
+    )]
+    public async Task LosesNothing()
+    {
+        var history = new History(clock: null);
+        var light = new Cubic { History = history };
+        Settle(light, isLost: false);
+        var before = light.Window;
+        var lost = Packet();
+        Pass(RoundTripTime);
+        light.OnLost([lost], false, now);
+        var (after, counted) = (light.Window, light.Slowdowns);
+        light.OnFound(lost.Number);
+
+        await Assert.That(after).IsEqualTo(before);
+        await Assert.That((counted, light.Slowdowns)).IsEqualTo((0L, 0L));
+        await Assert.That(history.Count).IsEqualTo(0);
+    }
+
+    (Cubic Tries, long Before) BeginTrial(History history)
+    {
+        var tries = new Cubic { History = history };
+        Settle(tries, isLost: false);
+        for (var i = 0; i < 12; i++)
+            Settle(tries, isLost: true);
+        for (var i = 0; i < 40; i++)
+            Settle(tries, isLost: false);
+        var before = tries.Window;
+        Settle(tries, isLost: true);
+        return (tries, before);
+    }
+
+    void Settle(Cubic speed, bool isLost)
+    {
+        Pass(RoundTripTime);
+        roundTrip.TryAdd(0, RoundTripTime, 0, now);
+        speed.OnSent(Datagram, 100_000, now);
+        speed.OnHeldBack(now);
+        if (isLost)
+            speed.OnLost([Packet()], false, now);
+        else
+            speed.OnAcknowledged([Packet()], roundTrip, true, now);
     }
 }

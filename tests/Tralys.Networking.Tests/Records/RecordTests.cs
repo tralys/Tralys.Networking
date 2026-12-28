@@ -329,6 +329,8 @@ public class RecordTests
             down: new Pipe { BytesPerSecond = 40_000, Buffer = 1 << 20 }
         );
         Talk(world, 1, 50 * Ms, 6_000);
+        world.Clock.RunUntil(Second);
+        var soon = server.Link.Room;
         world.Clock.RunUntil(10 * Second);
         var room = server.Link.Room;
         var (healthy, _, quick) = Linked(2);
@@ -338,7 +340,7 @@ public class RecordTests
         Talk(far, 1, 50 * Ms, 20_000);
         far.Clock.RunUntil(10 * Second);
 
-        await Assert.That(room).IsEqualTo(0);
+        await Assert.That((soon, room)).IsEqualTo((0, 0));
         await Assert.That(quick.Link.Room).IsEqualTo(int.MaxValue);
         await Assert.That(distant.Link.Room).IsGreaterThan(0);
         await Assert.That(server.Events[1].Kind).IsEqualTo(ReceivedKind.Behind);

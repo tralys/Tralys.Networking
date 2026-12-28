@@ -108,8 +108,12 @@ sealed class ScriptedPeer(End end)
 
     IEnumerable<(long At, SeenPacket Packet)> Sent(long until)
     {
-        for (var now = 0L; (now = end.Core.Deadline(now)) < until; )
+        var (last, turns) = (0L, 0);
+        for (var now = 0L; (now = end.Core.Deadline(now)) < until; last = now)
         {
+            turns = now > last ? 0 : turns + 1;
+            if (turns > 1_000)
+                throw new InvalidOperationException($"it spins at {now}");
             end.Core.OnDeadline(now);
             foreach (var packet in Read(now))
                 yield return (now, packet);

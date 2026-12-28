@@ -19,6 +19,7 @@ internal sealed class WorkerLink<TMemory>
         Link = link;
         History = new History(clock);
         TMemory.Register(History);
+        TMemory.NamePlain(ref History.EndedAt, "endedAt", link.Number);
     }
 
     public Link<TMemory> Link { get; }
@@ -101,7 +102,7 @@ internal sealed class WorkerLink<TMemory>
             return;
         IsDown = true;
         Why = why;
-        History.End();
+        History.End<TMemory>();
         TMemory.PlainSet(ref Link.History, History);
         TMemory.PlainSet(ref Link.FromWorker.DownWhy, why.Value);
         TMemory.Write(ref Link.FromWorker.DownAfter, Link.Lane.Pushed + 1);

@@ -50,12 +50,12 @@ public class KeptWindowTests
         Hear(roundTrip, 2 * Micros.Second);
         kept.Reset(now);
         Lose(10, 90 * Ms);
-        var policed = kept.Floor(now);
+        var isPoliced = kept.SeesPolicer(now);
         roundTrip.Restart(0);
         now += 10 * Micros.Second;
         Hear(roundTrip, RoundTripTime);
 
-        await Assert.That(policed).IsEqualTo(0);
+        await Assert.That(isPoliced).IsTrue();
         await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
     }
 
@@ -131,7 +131,8 @@ public class KeptWindowTests
     )]
     public async Task Forgets()
     {
-        Lose(20, 2 * RoundTripTime);
+        // Six in a second, and the seventh right after it.
+        Lose(20, 167 * Ms);
 
         await Assert.That(kept.Floor(now)).IsEqualTo(40_000);
     }

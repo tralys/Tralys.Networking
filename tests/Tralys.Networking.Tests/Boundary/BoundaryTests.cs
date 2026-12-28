@@ -130,6 +130,36 @@ public class BoundaryTests
                 """
             )
         ),
+        ["a history ends after Down's mark"] = new(
+            "short-lived",
+            new Edit(WorkerLink, "        History.End<TMemory>();\n", ""),
+            new Edit(
+                WorkerLink,
+                "Link.Lane.Pushed + 1);\n",
+                "Link.Lane.Pushed + 1);\n        History.End<TMemory>();\n"
+            )
+        ),
+        ["a message of a link that is behind is dropped"] = new(
+            "behind-odd",
+            new Edit(
+                LoopSide,
+                """
+                        held = lane;
+                        return true;
+                """,
+                """
+                        held = lane;
+                        if (arrival.Link is { IsBehind: true })
+                        {
+                            held = null;
+                            lane.FreeSlot();
+                            arrival = default;
+                            return false;
+                        }
+                        return true;
+                """
+            )
+        ),
         ["a history is handed over after Down's mark"] = new(
             "short-lived",
             new Edit(WorkerLink, "        TMemory.PlainSet(ref Link.History, History);\n", ""),

@@ -63,7 +63,7 @@ public class HistoryTests
     public async Task IsLeftAlone()
     {
         Note(Decision.Silent);
-        history.End();
+        history.End<Hardware>();
         Note(Decision.Silent);
         Note(Decision.Heard);
 

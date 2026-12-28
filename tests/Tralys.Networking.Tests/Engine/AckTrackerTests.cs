@@ -48,8 +48,12 @@ public class AckTrackerTests
         acks.OnReceived(100, isEliciting: true, 0);
         var (report, _) = Write();
         for (var i = 0; i < 20; i++)
+        {
+            // The lowest is not the latest.
+            if (i == 17)
+                acks.OnReceived(50, isEliciting: true, 0);
             acks.OnReceived(90 - i, isEliciting: true, 0);
-        acks.OnReceived(50, isEliciting: true, 0);
+        }
         acks.OnReported(report);
 
         await Assert.That(Write().Told).Contains(50);

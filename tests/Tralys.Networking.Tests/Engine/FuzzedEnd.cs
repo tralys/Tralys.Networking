@@ -14,8 +14,6 @@ sealed class FuzzedEnd
         {
             "00",
             "01",
-            "02 00 00 00 00",
-            "03 01 00 00 01 00 00 00",
             "10 80100000",
             "11 00 80100000",
             "14 05",
@@ -36,13 +34,14 @@ sealed class FuzzedEnd
     [
         ScriptedPeer.Hex("1c 0a 00 00"),
         ScriptedPeer.Hex("1d 05 00"),
+        ScriptedPeer.Hex("02 7fff 00 00 00"),
     ];
 
     readonly SimRandom rng;
     readonly CountedSockets sockets = new();
     readonly bool dials;
     readonly List<byte[]> held = [];
-    readonly List<long> seen = [0];
+    readonly List<long> seen = [];
     readonly List<long> asked = [];
     readonly ScriptedPeer peer;
     bool hasChosen;
@@ -67,6 +66,8 @@ sealed class FuzzedEnd
 
     public End End { get; }
     public bool HasMoved => End.Core.Active != new Route(default, 0);
+    public bool HasLoggedIn => dials && End.Core.IsOpen;
+    public bool Dials => dials;
 
     public void Run()
     {
@@ -90,7 +91,7 @@ sealed class FuzzedEnd
             case 0:
                 End.Append(new byte[rng.Below(900)]);
                 break;
-            case 1:
+            case 1 when seen.Count > 0:
                 var newest = seen[rng.Below(seen.Count)];
                 peer.Ack(now, (newest, newest));
                 break;
@@ -160,6 +161,10 @@ sealed class FuzzedEnd
             return rng.Chance(80)
                 ? ScriptedPeer.Hex($"0e 00 {0x4000 + rng.Below(2_300):x4} 01 00")
                 : stream[rng.Below(stream.Length)];
+        if (rng.Chance(20) && seen.Contains(0))
+            return ScriptedPeer.Hex(
+                seen.Contains(1) ? "03 01 00 00 01 00 00 00" : "02 00 00 00 00"
+            );
         if (rng.Chance(20) && asked.Count > 0)
             return ScriptedPeer.Hex($"1b {asked[rng.Below(asked.Count)]:x16}");
         if (rng.Chance(15))

@@ -445,11 +445,11 @@ public class WebSocketTests
             .Select(_ => place.Connect(options => WebSocketClient.Over(options, uri)))
             .ToList();
         place.Until(() => place.AtServer.Count(ReceivedKind.Up) == 2);
-        for (var i = 1; i <= 8; i++)
+        for (var i = 1; i <= 30; i++)
             Talk(i);
         var asking = Ask(listener, Request());
         place.Until(() => asking.IsCompleted);
-        Talk(9);
+        Talk(31);
         var (status, _, third) = await asking;
         third.Dispose();
 
@@ -458,7 +458,8 @@ public class WebSocketTests
 
         void Talk(int round)
         {
-            time.Pass(0.8);
+            // More would pass for a pause of the server, of which next to nothing counts.
+            time.Pass(0.2);
             foreach (var (_, _, connection) in clients)
                 connection.Append([1]);
             place.Until(() => place.AtServer.Count(ReceivedKind.Message) == 2 * round);
@@ -473,7 +474,12 @@ public class WebSocketTests
     [Arguments(false)]
     public async Task CrowdedByStrangers(bool isProxied)
     {
-        using var place = new RealPlace();
+        using var place = new RealPlace(options =>
+            options with
+            {
+                Handshaking = new GateLimits(5, 5, 5),
+            }
+        );
         using var listener = Open(
             place,
             new WebSocketListenerOptions

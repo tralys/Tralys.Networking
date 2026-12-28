@@ -380,14 +380,17 @@ public class SimTests
                 Time = time,
             }
         );
-        server.BeginDrain(1, TimeSpan.Zero);
-        time.Pass(0.001);
-        var began = System.Diagnostics.Stopwatch.GetTimestamp();
-        server.Park(TimeSpan.FromSeconds(10));
+        server.BeginDrain(1, TimeSpan.FromMilliseconds(1));
+        // Or the bell that a drain rings would end the wait by itself.
+        server.TryReceive(out _);
+        time.Pass(0.002);
+        var parked = new Thread(() => server.Park(TimeSpan.FromSeconds(10)))
+        {
+            IsBackground = true,
+        };
+        parked.Start();
 
-        await Assert
-            .That(System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds)
-            .IsLessThan(3);
+        await Assert.That(parked.Join(3_000)).IsTrue();
     }
 
     [Test]
@@ -409,6 +412,9 @@ public class SimTests
             }
         );
         server.BeginDrain(1, TimeSpan.FromMilliseconds(allowed));
+        // Or the bell that a drain rings would end the wait by itself.
+        if (allowed > 0)
+            server.TryReceive(out _);
         var began = System.Diagnostics.Stopwatch.GetTimestamp();
         server.Park(TimeSpan.FromSeconds(10));
         var first = System.Diagnostics.Stopwatch.GetElapsedTime(began);
@@ -1001,7 +1007,7 @@ public class SimTests
         );
         var talkers = new[] { place.Connect(wifi), place.Connect(wifi) };
         place.Until(() => talkers.All(one => one.IsUp));
-        for (var i = 0; i < 20; i++)
+        for (var i = 0; i < 60; i++)
         {
             foreach (var one in talkers)
                 one.Connection.Append([1]);
@@ -1025,7 +1031,7 @@ public class SimTests
         var waiting = place.Connect(far);
         waiting.Connection.Append([1]);
         place.Until(() => place.AtServer.Has(ReceivedKind.Message));
-        for (var i = 0; i < 30; i++)
+        for (var i = 0; i < 60; i++)
         {
             place.Connect(far, change: Small);
             place.Pass(TimeSpan.FromMilliseconds(130));
@@ -1123,12 +1129,12 @@ public class SimTests
         for (var i = 0; i < 9; i++)
         {
             client.Client.OnNetworkChanged();
-            place.Pass(TimeSpan.FromSeconds(1));
+            place.Pass(TimeSpan.FromSeconds(i < 8 ? 1 : 0.5));
         }
         client.Device.Path = path with { IsUp = false };
         var took = place.Until(() => place.AtServer.Has(ReceivedKind.Down));
 
-        await Assert.That(took.TotalSeconds).IsGreaterThan(13);
+        await Assert.That(took.TotalSeconds).IsGreaterThan(14.7);
     }
 
     [Test]
@@ -1922,7 +1928,7 @@ public class SimTests
         using var place = new SimPlace(73);
         var client = place.Connect(wifi with { PassesUdp = isOnUdp });
         var server = place.LogIn(client);
-        Talk(place, client, server, times: 1_000);
+        Talk(place, client, server, times: 4_000);
         place.Until(() =>
             (client.Connection.Stats, server.Stats) is var (one, other)
             && (one.BytesSent, one.PacketsSent) == (other.BytesReceived, other.PacketsReceived)

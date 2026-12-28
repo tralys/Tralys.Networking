@@ -128,7 +128,7 @@ public class PacketTests
     {
         const int window = 8192;
         var sealer = new PacketSecret(Secret).Seal();
-        var opener = new PacketSecret(Secret).Open(canEncryptTwice: true);
+        var opener = new PacketSecret(Secret).Open(canEncryptTwice: isWary);
         if (isWary)
             opener.Open(new byte[80], NumberAt, out _, out _);
 

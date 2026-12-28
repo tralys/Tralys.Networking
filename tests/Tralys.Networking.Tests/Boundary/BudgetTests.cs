@@ -179,7 +179,7 @@ public class BudgetTests
         for (var i = 0; i < 10; i++)
         {
             var quiet = Capped(many);
-            many.Append(quiet, [], new byte[9 * Block.Size]);
+            many.Append(quiet, [], new byte[12 * Block.Size]);
             Hardware.Write(ref quiet.FromWorker.Released, quiet.Appended);
         }
 

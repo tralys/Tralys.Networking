@@ -2,7 +2,7 @@ using Tralys.Networking.Endpoints;
 
 namespace Tralys.Networking.Boundary;
 
-// The worker's alone until it marks the connection Down, and the loop's alone from then on, so none of it is a cell.
+// The worker's alone until it marks the connection Down, and the loop's alone from then on, so none of it is a cell but what is written last, which shows the checker the handover.
 [FramePath]
 internal sealed class History(RunningClock? clock) : IShared
 {
@@ -11,6 +11,8 @@ internal sealed class History(RunningClock? clock) : IShared
     readonly Entry[] entries = new Entry[Size];
     int noted;
     bool isOver;
+
+    public Cell EndedAt;
 
     public struct Entry
     {
@@ -27,7 +29,6 @@ internal sealed class History(RunningClock? clock) : IShared
     public int Login { get; private set; }
     public int LeftOut => Math.Max(0, noted - Size);
     public int Count => Math.Min(noted, Size);
-    public long EndedAt { get; private set; }
 
     public Entry this[int index] => At(index < Login ? index : index + LeftOut);
 
@@ -63,10 +64,11 @@ internal sealed class History(RunningClock? clock) : IShared
             Login = noted;
     }
 
-    public void End()
+    public void End<TMemory>()
+        where TMemory : struct, IMemory
     {
         isOver = true;
-        EndedAt = clock?.Now ?? 0;
+        TMemory.PlainSet(ref EndedAt, clock?.Now ?? 0);
     }
 
     ref Entry At(int index) =>

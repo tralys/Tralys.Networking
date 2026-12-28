@@ -416,7 +416,7 @@ public class LimitTests
                 end.Core.OnDeadline(now);
             foreach (var packet in peer.Read(now).Where(packet => packet.IsEliciting))
             {
-                if (now > 3 * Micros.Second)
+                if (now > 0)
                     largest = Math.Max(largest, packet.Size);
                 if (!hasLost && now >= Micros.Second)
                     hasLost = true;

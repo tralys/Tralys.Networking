@@ -22,7 +22,8 @@ internal static class HistoryText
         Add($"{0, 10:0.000} s  over: {Say(why)}");
         return text.ToString();
 
-        double Before(long at) => (at - history.EndedAt) / (double)Micros.Second;
+        double Before(long at) =>
+            (at - Hardware.PlainGet(ref history.EndedAt)) / (double)Micros.Second;
 
         void Add(FormattableString part) =>
             text.Append(part.ToString(CultureInfo.InvariantCulture));

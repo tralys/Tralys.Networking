@@ -4,4 +4,15 @@ namespace Tralys.Networking.Tests;
 static class RealTime
 {
     public const string Group = nameof(RealTime);
+
+    public static bool FallsAsleep(this Thread thread)
+    {
+        while (thread.IsAlive)
+        {
+            if (thread.ThreadState.HasFlag(ThreadState.WaitSleepJoin))
+                return true;
+            Thread.Yield();
+        }
+        return false;
+    }
 }

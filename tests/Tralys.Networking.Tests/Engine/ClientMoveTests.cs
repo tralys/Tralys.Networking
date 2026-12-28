@@ -173,19 +173,25 @@ public class ClientMoveTests
     )]
     public async Task NewIdsEndTheWait()
     {
-        const int spent = 19;
+        const int spent = 17;
+        const int givenBack = 13;
+        var sockets = new CountedSockets();
+        var (end, peer) = ScriptedPeer.With(
+            new EndSetup(IsServer: false) { Sockets = sockets, SilenceLimit = 60 * Micros.Second }
+        );
         end.Append(new byte[10]);
         var before = peer.Read(0).Single().Number;
-        for (var i = 0; i < spent; i++)
+        var openedAt = -Micros.Second;
+        while (sockets.Opened < spent && openedAt < 30 * Micros.Second)
         {
-            end.Core.OnNetworkChanged(i * Micros.Second);
-            peer.Read(i * Micros.Second);
+            openedAt += Micros.Second;
+            end.Core.OnNetworkChanged(openedAt);
+            peer.Read(openedAt);
         }
-        var openedAt = (spent - 1) * Micros.Second;
         var opened = sockets.Opened;
         peer.Ack(openedAt, (before, before));
         end.Core.OnNetworkChanged(openedAt);
-        for (var sequence = 21; sequence < 21 + spent; sequence++)
+        for (var sequence = 21; sequence < 21 + givenBack; sequence++)
             peer.Send(
                 $"18 {sequence:x2} 00 08 {0xA0 + sequence:x16} 00000000000000000000000000000000",
                 openedAt
@@ -193,7 +199,28 @@ public class ClientMoveTests
         end.Core.OnDeadline(openedAt + Micros.Second);
 
         await Assert.That(opened).IsEqualTo(spent);
+        await Assert.That(end.Core.ClosedWith).IsNull();
         await Assert.That(sockets.Opened).IsEqualTo(spent + 1);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: a client that begins to look with one spare id keeps it for the last seconds before its server gives up"
+    )]
+    public async Task KeepsTheLastId()
+    {
+        var sockets = new CountedSockets();
+        var (end, peer) = ScriptedPeer.With(
+            new EndSetup(IsServer: false) { Sockets = sockets, FirstIds = End.FirstIds[..2] }
+        );
+        end.Append(new byte[10]);
+        peer.Read(0);
+        end.Core.OnNetworkChanged(0);
+        var atOnce = sockets.Opened;
+        var (openedAt, _) = peer.RunUntil(packet => packet.To.Socket == 1);
+
+        await Assert.That(atOnce).IsEqualTo(0);
+        await Assert.That(openedAt).IsBetween(12 * Micros.Second, 15 * Micros.Second);
     }
 
     [Test]

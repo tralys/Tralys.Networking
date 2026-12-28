@@ -117,6 +117,8 @@ sealed class Receiving(
             loop.IsBehind == worker.IsBehind
             && loop.IsSilent == worker.IsSilent
             && loop.Address?.Id == worker.Address?.Id;
+        if (loop.Messages != script.Count(step => step.Step == Step.Message))
+            return "LOST: a received message never reached the application";
         return isSame ? null : "the loop rests on a state the worker has left";
     }
 }

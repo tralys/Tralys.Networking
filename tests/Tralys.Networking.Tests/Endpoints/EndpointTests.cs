@@ -239,10 +239,10 @@ public class EndpointTests
                 Listen = new IPEndPoint(IPAddress.Parse(address), BothFamilies.FreePort()),
             }
         );
-        var (_, heard, _) = place.Connect();
-        var took = place.Until(() => heard.Has(ReceivedKind.Up));
+        var (_, heard, connection) = place.Connect();
+        place.Until(() => heard.Has(ReceivedKind.Up));
 
-        await Assert.That(took.TotalMilliseconds).IsLessThan(4_000);
+        await Assert.That(connection.Stats.IsOnUdp).IsTrue();
     }
 
     // The real network, but UDP may be missing, its ports are counted, and every login may be on a link of the test's own.
@@ -549,7 +549,7 @@ public class EndpointTests
         var took = System.Diagnostics.Stopwatch.GetElapsedTime(began);
 
         await Assert.That(isAsked).IsTrue();
-        await Assert.That(took.TotalMilliseconds).IsBetween(200, isRestarting ? 8_000 : 4_000);
+        await Assert.That(took.TotalMilliseconds).IsBetween(200, isRestarting ? 8_000 : 1_250);
     }
 
     [Test]
@@ -653,11 +653,11 @@ public class EndpointTests
             IsBackground = true,
         };
         sleeper.Start();
-        while (!sleeper.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin))
-            Thread.Yield();
+        var fellAsleep = sleeper.FallsAsleep();
         server.Dispose();
         var isAwake = sleeper.Join(5_000);
 
+        await Assert.That(fellAsleep).IsTrue();
         await Assert.That(isAwake).IsTrue();
         await Assert.That(server.IsDrained).IsEqualTo(isDraining);
     }
@@ -726,14 +726,14 @@ public class EndpointTests
             IsBackground = true,
         };
         sleeper.Start();
-        while (!sleeper.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin))
-            Thread.Yield();
+        var fellAsleep = sleeper.FallsAsleep();
         if (isInterrupted)
             sleeper.Interrupt();
         else
             server.BeginDrain(1, TimeSpan.FromSeconds(1));
         var isAwake = sleeper.Join(5_000);
 
+        await Assert.That(fellAsleep).IsTrue();
         await Assert.That(isAwake).IsTrue();
         await Assert.That(thrown).IsNull();
     }

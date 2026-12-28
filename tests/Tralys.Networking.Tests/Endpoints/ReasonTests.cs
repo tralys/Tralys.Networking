@@ -163,10 +163,9 @@ public class ReasonTests
         var (_, heard, _) = place.Connect(options =>
             WebSocketClient.Over(options with { Log = said.Enqueue }, uri)
         );
-        place.Until(() => heard.Has(ReceivedKind.Down));
+        place.Until(() => heard.Has(ReceivedKind.Down) && told.Any(line => line.Contains("404")));
         var lines = string.Concat(said);
 
-        await Assert.That(told.Any(line => line.Contains("404"))).IsTrue();
         await Assert.That(lines).Contains("/other failed");
         await Assert.That(lines).DoesNotContain("secret");
         await Assert.That(lines).DoesNotContain("password");

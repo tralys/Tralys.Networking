@@ -226,7 +226,8 @@ public class EngineTests
         for (var i = 0; i < limits.GapLimit; i++)
             peer.Send($"0e 00 {10 * (i + 1):x2} 01 00", 0);
         peer.Read(0);
-        var refused = peer.Send("0e 00 39 01 00", Ms);
+        // What comes behind it in the packet finds room.
+        var refused = peer.Send("0e 00 39 01 00 0e 00 0a 01 00", Ms);
         var answer = peer.Read(Ms);
 
         await Assert.That(answer.Single().Ack?.Values[2]).IsEqualTo(refused - 1);
@@ -346,7 +347,7 @@ public class EngineTests
             silentAt = end.Core.IsSilent ? now : 0;
         }
 
-        await Assert.That(silentAt).IsBetween(3 * Micros.Second, 8 * Micros.Second);
+        await Assert.That(silentAt).IsBetween(5 * Micros.Second, 5_100 * Ms);
     }
 
     [Test]
@@ -1014,6 +1015,7 @@ public class EngineTests
         var seeds = Seeds.Scaled(10_000);
         var failures = new List<string>();
         var (survived, moved, forged) = (0, 0, 0L);
+        var (dialled, loggedIn) = (new int[2], new int[2]);
         foreach (var seed in seeds)
         {
             var one = new FuzzedEnd(seed);
@@ -1028,10 +1030,15 @@ public class EngineTests
             survived += one.End.Core.IsOver ? 0 : 1;
             moved += one.HasMoved ? 1 : 0;
             forged += one.End.Core.Forgeries;
+            var side = one.End.IsServer ? 1 : 0;
+            dialled[side] += one.Dials ? 1 : 0;
+            loggedIn[side] += one.HasLoggedIn ? 1 : 0;
         }
 
         await Assert.That(failures).IsEmpty();
-        await Assert.That(survived).IsBetween(seeds.Length / 20, seeds.Length * 19 / 20);
+        await Assert.That(survived).IsBetween(seeds.Length / 2, seeds.Length * 19 / 20);
+        await Assert.That(loggedIn[0]).IsGreaterThan(dialled[0] / 10);
+        await Assert.That(loggedIn[1]).IsGreaterThan(dialled[1] / 10);
         await Assert.That(moved).IsGreaterThan(seeds.Length / 20);
         await Assert.That(forged).IsGreaterThan(seeds.Length);
     }

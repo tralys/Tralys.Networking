@@ -75,6 +75,8 @@ sealed class LossyPair
     public long WronglyLost =>
         ends[0].Core.Recovery.WronglyLost + ends[1].Core.Recovery.WronglyLost;
 
+    const int MostTurnsAtOnce = 1_000;
+
     NetLimits Limits()
     {
         var framed = largestMessage + Varint.Size(largestMessage);
@@ -89,10 +91,14 @@ sealed class LossyPair
 
     public void Run()
     {
+        var turns = 0;
         while (!IsDone())
         {
             Require(Now < TimeLimit, $"stalled: {this}");
+            var before = Now;
             Now = Math.Max(Now, NextTime());
+            turns = Now > before ? 0 : turns + 1;
+            Require(turns < MostTurnsAtOnce, $"it spins: {this}");
             Require(Now < Micros.Never, $"nothing is left to happen: {this}");
             if (messagesLeft > 0 && appendAt <= Now)
                 Append();

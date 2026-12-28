@@ -88,7 +88,7 @@ public class LinkTests
         var (_, heard, _) = place.Connect();
         place.Until(() => heard.Has(ReceivedKind.Up));
 
-        await Assert.That(inOnePass).IsBetween(1, 100);
+        await Assert.That(inOnePass).IsBetween(1, 8);
     }
 
     [Test]
