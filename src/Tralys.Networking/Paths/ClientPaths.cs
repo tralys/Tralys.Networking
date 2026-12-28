@@ -117,7 +117,11 @@ internal sealed class ClientPaths : PathRules
     public override void OnSilent(long now)
     {
         if (phase == Phase.Settled)
+        {
             lookingSince = now;
+            // A search may begin before the ids of the one before are replaced, and the last is for the last seconds.
+            reportsFrom = ids.Spare == 1 ? now + Spacing(now, atLeast: 0) : now;
+        }
         openAt = Math.Max(now, openedAt + Micros.Second);
         // A date and not a wait, or a device that reports without end would put it off each time.
         if (!HasPlenty(now))

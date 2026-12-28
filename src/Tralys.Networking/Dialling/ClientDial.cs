@@ -67,10 +67,10 @@ internal sealed class ClientDial : Dial
 
     protected override void End(DownCause cause)
     {
-        if (Core is not { IsOver: true, EndedWith: { } ended })
+        if (Core is not { EndedWith: { } ended })
             host.OnFailed(cause);
         else if (ended.Cause == DownCause.Fault)
-            host.OnFailed(DownCause.Lost);
+            host.OnFailed(ended.IsPeersFault ? DownCause.Lost : DownCause.Fault);
         else if (
             ended.Cause == DownCause.Forgotten
             || (ended.Reason == NetReason.LoginEnded && ended.Cause != DownCause.Local)

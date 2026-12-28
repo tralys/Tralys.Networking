@@ -300,6 +300,26 @@ public class RecordTests
 
     [Test]
     [DisplayName(
+        "T5: a session its peer has closed waits for the application to receive, however long that takes, and then is down"
+    )]
+    public async Task WaitsForTheLoop()
+    {
+        var end = new RecordEnd(isServer: false, slots: 2);
+        end.Core.OnBytes(Record(Parameters), 0);
+        end.Core.OnBytes(Record("0e 00 00 08 01aa01aa01aa01aa"), 0);
+        end.Core.OnBytes(Record("1d 07 00"), 0);
+        var late = 11 * Second;
+        end.Core.Deliver(late);
+        var next = end.Core.Deadline(late);
+        end.Receive(late);
+
+        await Assert.That(next).IsGreaterThan(late);
+        await Assert.That(end.Received.Count).IsEqualTo(4);
+        await Assert.That(end.Has(ReceivedKind.Down)).IsTrue();
+    }
+
+    [Test]
+    [DisplayName(
         "T2: a player at 40 KB/s behind a relay that buffers a megabyte is behind within 2 s and never silent, and one the link keeps up with has room, near or far"
     )]
     public async Task SlowReader()

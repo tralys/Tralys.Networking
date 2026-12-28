@@ -49,6 +49,7 @@ internal sealed class RunningClock
     public bool RunsRarely => pausesInARow >= PausesInARow;
 
     public long LastPause { get; private set; }
+    public bool HasPaused { get; private set; }
 
     // How many a pass reads from a socket: all that may wait since the last one, or a timer would be judged beside an ack still unread (M6).
     public int PacketsPerPass { get; private set; } = PacketsPerMillisecond;
@@ -73,16 +74,16 @@ internal sealed class RunningClock
             (excess, knownPauses) = (pauses - knownPauses, pauses);
         }
         seen = raw;
-        var hasPaused = excess > Noticed;
+        HasPaused = excess > Noticed;
         // What a pass may always take counts, or a client pumped once a second would never notice anything.
-        if (hasPaused)
+        if (HasPaused)
         {
             LastPause = excess;
             Volatile.Write(ref skipped, skipped + excess - Noticed);
         }
         var before = Now;
         Now = Math.Max(Now, raw - skipped);
-        if (hasPaused)
+        if (HasPaused)
         {
             pausesInARow = before - resumedAt < Shortly ? pausesInARow + 1 : 0;
             resumedAt = Now;
@@ -93,6 +94,6 @@ internal sealed class RunningClock
                 PacketsPerMillisecond,
                 MostPackets
             );
-        return hasPaused;
+        return HasPaused;
     }
 }

@@ -131,6 +131,24 @@ public class HistoryTests
 
     [Test]
     [DisplayName(
+        "A server's history says of a client that had to make room for a newcomer that it did, not that its login took too long"
+    )]
+    public async Task MadeRoom()
+    {
+        using var place = new SimPlace(38, options => options with { NotLoggedIn = new(1, 1, 1) });
+        var mute = place.Connect(wifi);
+        place.LogIn(mute);
+        mute.Device.Path = wifi with { IsUp = false };
+        place.Pass(TimeSpan.FromSeconds(5));
+        place.LogIn(place.Connect(wifi));
+        var told = place.AtServer.Single(one => one.Kind == ReceivedKind.Down).History;
+
+        await Assert.That(told).Contains("made room for a newcomer");
+        await Assert.That(told).DoesNotContain("took too long");
+    }
+
+    [Test]
+    [DisplayName(
         "A server's history tells a client that came back from another address from one whose router only changed the port"
     )]
     public async Task Follows()

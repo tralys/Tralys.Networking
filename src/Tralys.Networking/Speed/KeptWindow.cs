@@ -139,6 +139,14 @@ internal sealed class KeptWindow
         return true;
     }
 
+    public void StopTrying()
+    {
+        if (!trial.IsRunning)
+            return;
+        trial.Stop();
+        Outcome = TrialResult.Nothing;
+    }
+
     // True once all that a trial takes is under way.
     public bool OnSent(long now) => trial.OnSent(smoothed, now);
 

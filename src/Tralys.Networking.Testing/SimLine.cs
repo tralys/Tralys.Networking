@@ -127,11 +127,13 @@ sealed class SimLine(Func<long> now, Action<long, Action> at, Func<SimPath> path
         if (when >= looksAt)
             return;
         looksAt = when;
-        at(when, OnTime);
+        at(when, () => OnTime(when));
     }
 
-    void OnTime()
+    void OnTime(long when)
     {
+        if (when != looksAt)
+            return;
         looksAt = long.MaxValue;
         for (var count = HasRoom(0) ? wantRoom.Count : 0; count > 0; count--)
             wantRoom.Dequeue()();

@@ -89,6 +89,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
     public Side Client => sides[0];
     public Side Server => sides[1];
     public Refusal? Refused { get; private set; }
+    public (DownCause Cause, bool WasDown)? Failed { get; private set; }
     public bool IsCut { get; private set; }
     public long BytesToClient { get; private set; }
     public long ReadyAt { get; private set; } = Micros.Never;
@@ -120,7 +121,7 @@ sealed class DialWorld : IServerDialHost, IClientDialHost
 
     public void OnRefused(Refusal refusal) => Refused = refusal;
 
-    public void OnFailed(DownCause cause) { }
+    public void OnFailed(DownCause cause) => Failed = (cause, Client.Worker.IsDown);
 
     public void OnWelcome(Welcome welcome) { }
 

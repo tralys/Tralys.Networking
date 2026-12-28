@@ -159,6 +159,29 @@ public class SleepTests
 
     [Test]
     [DisplayName(
+        "M6: an answer that waited while a client napped for 5 s gives no round trip, though its clock stood still: on UDP $passesUdp"
+    )]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task WaitedThroughANap(bool passesUdp)
+    {
+        using var place = new SimPlace(59);
+        var clock = new DeviceClock(place.Time);
+        var client = Connect(place, passesUdp, clock);
+        client.Connection.Append([1]);
+        client.Client.Flush();
+        client.Client.Pump();
+        Sleep(place, client, 5);
+        clock.Miss(TimeSpan.FromSeconds(5));
+        place.Pass(TimeSpan.FromSeconds(5));
+
+        await Assert
+            .That(client.Connection.Stats.LowestRoundTrip.TotalMilliseconds)
+            .IsBetween(39, 60);
+    }
+
+    [Test]
+    [DisplayName(
         "M5, M6: a process held for most of the ten minutes its server allows, as by a debugger, loses no session, goes on within a second, and does not pass for a long round trip: the server's $isServer, on UDP $passesUdp"
     )]
     [Arguments(true, true)]

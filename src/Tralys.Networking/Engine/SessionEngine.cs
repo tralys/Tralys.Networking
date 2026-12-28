@@ -138,9 +138,13 @@ internal abstract class SessionEngine : IDisposable
     }
 
     // At a client, before a pass reads anything. True when its deadline is another one now.
-    public bool LookAtCalendar(long calendar, long now)
+    public bool LookAtCalendar(long calendar, bool hasPaused, long now)
     {
-        if (!sleep.Look(calendar, IsOpen && !IsEnding, now))
+        var isLate = sleep.Look(calendar, IsOpen && !IsEnding, now);
+        // Told of one pause twice, it would trust what waited through it.
+        if (sleep.HasLeapt && !hasPaused)
+            OnResumed(runsRarely: false);
+        if (!isLate)
             return false;
         Link.History.Note(Decision.Slept);
         return true;

@@ -42,7 +42,8 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         double RenoWindow,
         double BeforeCut,
         long GrowingSince,
-        long CutAt
+        long CutAt,
+        long Slowdowns
     );
 
     public Cubic()
@@ -128,11 +129,18 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         // Found late, it neither cuts again nor lets an undo bring back the window from before.
         if (packets[^1].SentAt <= collapsedAt)
             return;
-        if (!isPersistent && GoesOnTrial(wasTrying, now))
+        if (isPersistent && wasTrying)
+        {
+            kept?.StopTrying();
+            EndTrial(now);
+        }
+        else if (!isPersistent && GoesOnTrial(wasTrying, now))
+        {
             return;
+        }
         var isCut = packets[^1].SentAt > cutAt;
-        if (isCut || isPersistent)
-            Slowdowns++;
+        var windowBefore = window;
+        var slowdownsBefore = Slowdowns;
         if (isCut)
         {
             undone = new Before(
@@ -143,7 +151,8 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
                 renoWindow,
                 beforeCut,
                 growingSince,
-                cutAt
+                cutAt,
+                slowdownsBefore
             );
             stillLost = 0;
             firstLost = packets[0].Number;
@@ -154,14 +163,20 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
             window = Math.Max(Math.Max(window * Beta, LeastWindow), floor);
             threshold = window;
             growingSince = -1;
-            if (!isPersistent)
+            // The kept window may have held it where it was.
+            if (!isPersistent && window < windowBefore)
+            {
+                Slowdowns++;
                 NoteCut(now);
+            }
         }
         stillLost += packets.Length;
         if (!isPersistent)
             return;
         stillLost = 0;
         window = LeastWindow;
+        if (window < windowBefore)
+            Slowdowns++;
         peak = beforeCut = 0;
         cutAt = growingSince = -1;
         collapsedAt = now;
@@ -223,9 +238,20 @@ internal sealed class Cubic(long mostBytesPerSecond, KeptWindow? kept) : SpeedCo
         kept?.OnFound(number);
         if (stillLost == 0 || number < firstLost || --stillLost > 0 || window > undone.Window)
             return;
-        (window, threshold, peak, untilPeak, renoWindow, beforeCut, growingSince, cutAt) = undone;
-        Slowdowns--;
-        History?.Note(Decision.CutUndone);
+        var wasSlower = Slowdowns > undone.Slowdowns;
+        (
+            window,
+            threshold,
+            peak,
+            untilPeak,
+            renoWindow,
+            beforeCut,
+            growingSince,
+            cutAt,
+            Slowdowns
+        ) = undone;
+        if (wasSlower)
+            History?.Note(Decision.CutUndone);
     }
 
     // Time in which the window was not needed is no time it could have grown in.

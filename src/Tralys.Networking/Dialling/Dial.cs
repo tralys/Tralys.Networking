@@ -65,11 +65,11 @@ internal abstract class Dial(WorkerLink<Hardware> link, Dial.Stage first, long d
         if (HasEnded)
             return;
         link.Look();
-        if (Core is { IsOver: true })
+        if (Core is { IsEnding: true })
             End(DownCause.Lost);
         else if (NeedsLink && link.IsGivenUp)
             OnGivenUp(link.Close);
-        else if (now >= EndsAt)
+        else if (now >= EndsAt && Core is not { IsOpen: true })
             End(DownCause.Timeout);
         else
             OnWaiting(now);

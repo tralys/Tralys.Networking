@@ -7,7 +7,12 @@ internal readonly record struct CloseWord(long Value)
     const long AbortBit = 1L << 33;
     const long TransportBit = 1L << 34;
     const long PeersFaultBit = 1L << 35;
+    const long MadeRoomBit = 1L << 36;
     const int CauseShift = 40;
+
+    public static readonly CloseWord MadeRoom = new(
+        Abort(NetReason.LoginEnded, DownCause.Timeout).Value | MadeRoomBit
+    );
 
     // False for the 0 that stands there until somebody closes.
     public bool IsSet => Value != 0;
@@ -16,6 +21,7 @@ internal readonly record struct CloseWord(long Value)
     public DownCause Cause => (DownCause)(Value >> CauseShift);
 
     public bool IsPeersFault => (Value & PeersFaultBit) != 0;
+    public bool HasMadeRoom => (Value & MadeRoomBit) != 0;
 
     public CloseCode Code => new(Reason, (Value & TransportBit) != 0);
 

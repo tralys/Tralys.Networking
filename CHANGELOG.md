@@ -47,6 +47,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - What was sent into a silence no longer counts as a round trip when it is answered.
 - On a `SimNetwork` what a client sends while its server is away reaches one that has the port by the time it arrives.
 
+### Fixed
+
+- A client whose device slept for a few seconds no longer takes what waited meanwhile for a round trip of next to nothing.
+  Its statistics stayed wrong for as long as it was on that network, and on a slow one it reported `Behind` for nothing.
+- A login over UDP that ends right at its time limit is `Up` and stays so. It was `Up` and then `Down` at once.
+- `Received.Text` says what went wrong when a login over UDP ends because the server broke the protocol. It was empty.
+- `ServerStats.TimedOut` counts a client that falls silent while all places for logins are taken.
+- `Stats.IsOnUdp` is right as soon as `Up` is received.
+- A connection on TLS that its peer has closed no longer keeps its worker busy while the application receives nothing.
+
 ## [0.1.0] - 2026-12-25
 
 The first release. No players have used it yet, and nobody outside the project has reviewed it for security.

@@ -53,6 +53,29 @@ public class LineTests
     }
 
     [Test]
+    [DisplayName("A line whose rate goes up and down is looked at no more often for it")]
+    public async Task LooksOnce()
+    {
+        var (now, path) = (0L, slow);
+        var due = new PriorityQueue<Action, long>();
+        var line = new SimLine(() => now, (at, look) => due.Enqueue(look, at), () => path, new(1));
+        for (var i = 0; i < 100; i++)
+            line.Enter(1_000, _ => { });
+        var looks = 0;
+        for (; due.TryDequeue(out var look, out var at); looks++)
+        {
+            now = at;
+            look();
+            if (looks >= 50)
+                continue;
+            path = slow with { BytesPerSecond = 100_000 * (1 + (looks % 2)) };
+            line.Look();
+        }
+
+        await Assert.That(looks).IsBetween(100, 200);
+    }
+
+    [Test]
     [DisplayName(
         "What waits for its turn leaves at once when the path gets fast: on a bad network $isBad"
     )]

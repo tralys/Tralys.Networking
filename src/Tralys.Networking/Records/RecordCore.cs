@@ -92,7 +92,7 @@ internal sealed class RecordCore : SessionEngine
         if (IsEnding)
             return Math.Min(
                 rests,
-                Link.IsDown ? Math.Max(endedAt, LingerEndsAt) : Math.Min(DrainEndsAt, LingerEndsAt)
+                Link.IsDown ? Math.Max(endedAt, LingerEndsAt) : TellsDownAt(now)
             );
         var at = Math.Min(Math.Min(GivesUpAt, DrainEndsAt), rests);
         at = Math.Min(at, Sending.Lag.Deadline);
@@ -100,6 +100,10 @@ internal sealed class RecordCore : SessionEngine
             at = Math.Min(at, SilentAt);
         return isWriting || isBroken ? at : Math.Min(at, PingAt);
     }
+
+    // Later than that only a full ring keeps Down back, and the loop rings once it has room.
+    long TellsDownAt(long now) =>
+        Math.Min(DrainEndsAt, LingerEndsAt) is var at && at > now ? at : Micros.Never;
 
     public override void OnDeadline(long now)
     {

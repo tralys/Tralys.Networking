@@ -90,7 +90,7 @@ internal abstract class Session<TSelf> : IDisposable
     }
 
     public bool LookAtCalendar(long calendar, long now) =>
-        Engine?.LookAtCalendar(calendar, now) == true;
+        Engine?.LookAtCalendar(calendar, worker.Clock.HasPaused, now) == true;
 
     protected virtual void Report() => Engine?.WriteGauges();
 

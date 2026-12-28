@@ -71,10 +71,12 @@ sealed class HeldBytes(BadLine line, SimLine way)
             Task arrival;
             using (line.Take())
             {
-                if (TryTake(target.Span, out var length))
+                // Asked once: whoever sets the path is not inside.
+                var isUp = line.Path.IsUp;
+                if (isUp && TryTake(target.Span, out var length))
                     return length;
                 reader = new TaskCompletionSource();
-                if (!line.Path.IsUp)
+                if (!isUp)
                     line.WakeOnceUp(reader);
                 arrival = reader.Task;
             }
@@ -85,8 +87,6 @@ sealed class HeldBytes(BadLine line, SimLine way)
     bool TryTake(Span<byte> target, out int length)
     {
         length = 0;
-        if (!line.Path.IsUp)
-            return false;
         while (length < target.Length && arrived.TryPeek(out var first))
         {
             var part = first.AsSpan(taken);

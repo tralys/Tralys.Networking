@@ -505,22 +505,72 @@ public class SimTests
         );
         var client = place.Connect(wifi);
         place.LogIn(client);
-        client.Device.Path = wifi with { IsUp = false };
-        place.Pass(TimeSpan.FromSeconds(away));
         var took = new List<double>();
         for (var i = 0; i < 2; i++)
         {
+            client.Device.Path = wifi with { IsUp = false };
+            place.Pass(TimeSpan.FromSeconds(away));
             // It is there a moment after it was reported.
             client.Client.OnNetworkChanged();
             place.Pass(TimeSpan.FromMilliseconds(100));
             client.Device.Roam(wifi);
             took.Add(place.Until(() => !client.Connection.IsSilent || client.IsDown).TotalSeconds);
-            client.Device.Path = wifi with { IsUp = false };
-            place.Pass(TimeSpan.FromSeconds(60));
+            // The server replaces the ids that the search has used.
+            place.Pass(TimeSpan.FromSeconds(1));
         }
 
         await Assert.That(client.IsDown).IsFalse();
         await Assert.That(took.Max()).IsLessThan(1.2);
+    }
+
+    [Test]
+    [DisplayName(
+        "M2: a change of network is followed at once, however long the search before it had to make its ids last"
+    )]
+    public async Task ReportedAfterALongSearch()
+    {
+        using var place = new SimPlace(
+            7,
+            options => options with { SilenceLimit = TimeSpan.FromHours(1) }
+        );
+        var client = place.Connect(wifi);
+        place.LogIn(client);
+        client.Device.Path = wifi with { IsUp = false };
+        place.Pass(TimeSpan.FromMinutes(30));
+        var took = Roam();
+        place.Pass(TimeSpan.FromSeconds(10));
+        took = Roam();
+
+        await Assert.That(took.TotalSeconds).IsLessThan(1.2);
+
+        TimeSpan Roam()
+        {
+            client.Device.Roam(wifi);
+            client.Client.OnNetworkChanged();
+            return place.Until(() => client.Connection.IsSilent)
+                + place.Until(() => !client.Connection.IsSilent);
+        }
+    }
+
+    [Test]
+    [DisplayName(
+        "S7: a login that has ended on UDP is up, though the client reads of it only when its time is over"
+    )]
+    public async Task UpAtTheLast()
+    {
+        using var place = new SimPlace(92);
+        var began = place.Now;
+        var client = place.Connect(wifi with { Delay = TimeSpan.FromMilliseconds(100) });
+        place.Until(() => place.AtServer.Has(ReceivedKind.Up));
+        var wasUp = client.IsUp;
+        place.Clients.Remove(client);
+        place.Pass(NetTiming.Login - (place.Now - began) + TimeSpan.FromMilliseconds(100));
+        place.Clients.Add(client);
+        place.Pass(TimeSpan.FromSeconds(1));
+
+        await Assert.That(wasUp).IsFalse();
+        await Assert.That(client.IsUp).IsTrue();
+        await Assert.That(client.IsDown).IsFalse();
     }
 
     [Test]
@@ -1310,6 +1360,23 @@ public class SimTests
 
         await Assert.That((evicted.TurnedAway, evicted.TimedOut)).IsEqualTo((1L, 0L));
         await Assert.That((late.TurnedAway, late.TimedOut)).IsEqualTo((1L, 1L));
+    }
+
+    [Test]
+    [DisplayName(
+        "A player that falls silent for good is counted as timed out, though others hold every place for what it leaves behind"
+    )]
+    public async Task CountsBesideAFullGate()
+    {
+        using var place = new SimPlace(29, options => options with { NotLoggedIn = new(2, 2, 2) });
+        var player = place.Connect(wifi);
+        place.LogIn(player).Admit();
+        for (var i = 0; i < 2; i++)
+            place.LogIn(place.Connect(wifi));
+        player.Device.Path = wifi with { IsUp = false };
+        place.Until(() => place.AtServer.Has(ReceivedKind.Down));
+
+        await Assert.That(place.Server.Stats.TimedOut).IsEqualTo(1);
     }
 
     [Test]

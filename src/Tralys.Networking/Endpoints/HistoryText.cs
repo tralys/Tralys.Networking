@@ -89,6 +89,8 @@ internal static class HistoryText
             DownCause.PeerReason => $"the other side closed it, {Say(why.Code)}",
             DownCause.Timeout when why.Reason == NetReason.SilentTooLong =>
                 $"nothing was heard for too long, {Say(why.Code)}",
+            DownCause.Timeout when why.HasMadeRoom =>
+                $"it was not admitted yet and made room for a newcomer, {Say(why.Code)}",
             DownCause.Timeout => $"the login took too long, {Say(why.Code)}",
             DownCause.Lost => "the link ended without a word",
             DownCause.Refused => $"the server refused the login, {Say(why.Code)}",

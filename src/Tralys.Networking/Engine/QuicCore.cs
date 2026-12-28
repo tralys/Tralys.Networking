@@ -66,6 +66,8 @@ internal sealed partial class QuicCore : SessionEngine, IPacketOutcomes
     void MarkUp()
     {
         Link.History.Note(Decision.UpOnUdp);
+        // Whoever hears of it may ask at once what it runs on.
+        WriteGauges();
         Link.MarkUp();
     }
 

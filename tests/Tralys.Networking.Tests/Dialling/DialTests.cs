@@ -250,6 +250,31 @@ public class DialTests
     }
 
     [Test]
+    [DisplayName(
+        "S4: a client whose server breaks the protocol on UDP says so before it is down, and not that the server hung up"
+    )]
+    public async Task ServerAtFault()
+    {
+        var world = new DialWorld(new DialSetup(1));
+        world.Clock.RunUntil(110 * Ms);
+        world.ServerDial.Core?.Open();
+        world.Clock.RunUntil(Micros.Second);
+
+        await Assert.That(world.Failed).IsEqualTo((DownCause.Fault, false));
+        await Assert.That(world.Client.Events).IsEquivalentTo([ReceivedKind.Down]);
+    }
+
+    [Test]
+    [DisplayName("Whoever hears that a login has ended on UDP can read there that it has")]
+    public async Task SaysItIsOnUdp()
+    {
+        var world = Run(new DialSetup(1));
+
+        await Assert.That(world.Client.Link.Gauges.IsOnUdp).IsTrue();
+        await Assert.That(world.Server.Link.Gauges.IsOnUdp).IsTrue();
+    }
+
+    [Test]
     [DisplayName("S5: a second choice behind the first ends the session")]
     public async Task SecondChoice()
     {

@@ -28,8 +28,6 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
             Evict();
     }
 
-    static readonly CloseWord evicted = CloseWord.Abort(NetReason.LoginEnded, DownCause.Timeout);
-
     protected override Dial Dial { get; }
     protected override bool IsCutOff => admission.HasLeft;
     protected override bool IsStranger => !Link.IsAdmitted;
@@ -37,7 +35,7 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
     // Any thread: a newcomer has its place.
     void Evict()
     {
-        connection.Link.RequestClose(evicted);
+        connection.Link.RequestClose(CloseWord.MadeRoom);
         Queue();
     }
 
@@ -140,10 +138,12 @@ internal sealed class ServerSession : Session<ServerSession>, IServerDialHost, I
 
     protected override void OnDown()
     {
+        // It may be the one that has to make room for what it leaves behind.
+        var wasCutOff = IsCutOff;
         admission.EndSession();
         switch (Link.Why.Cause)
         {
-            case DownCause.Timeout when !IsCutOff:
+            case DownCause.Timeout when !wasCutOff:
                 worker.Counters.Add(Counted.TimedOut);
                 break;
             case DownCause.Overflow:

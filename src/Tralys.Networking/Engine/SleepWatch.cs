@@ -24,6 +24,8 @@ internal struct SleepWatch(long serverWaits)
 
     public long GivesUpAt { get; private set; } = Micros.Never;
 
+    public bool HasLeapt { get; private set; }
+
     public void OnAnswered(long sentAt)
     {
         if (sentAt < askedAt)
@@ -36,9 +38,10 @@ internal struct SleepWatch(long serverWaits)
     public bool Look(long calendar, bool isOpen, long now)
     {
         var lead = calendar - now;
+        HasLeapt = heardAt < Micros.Never && Math.Abs(lead - newestLead) > ShortestSleep;
         if (askedAt == Micros.Never)
             Ask(now, lead);
-        else if (Math.Abs(lead - newestLead) > ShortestSleep)
+        else if (HasLeapt)
             (leaptAt, leaptLead) = (now, lead);
         newestLead = lead;
         if (heardAt == Micros.Never)
