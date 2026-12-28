@@ -25,7 +25,7 @@ Nobody outside the project has reviewed any of this. Tests hold most of the rule
 | Attack | What stops it |
 |---|---|
 | Send packets into a session | The tag: a forgery succeeds with probability below 2^-57 over a session's life (RFC 9001 B.1.2). A packet for an unknown id is not decrypted, and gets a reset at most |
-| Guess a connection id to cost us work | 8 random bytes. A right guess costs one failed decryption |
+| Guess a connection id to cost us work | 8 bytes: 6 random ones, and 2 that only the server can tell from chance (protocol.md §4.6). A right guess costs one failed decryption |
 | Use the server to flood someone | Before a packet from it verified, an address gets nothing but resets: each shorter than the packet it answers, 42 bytes at most, and 10,000 a second from a worker (H9). They answer only ids the server once gave out, which a stranger has to collect first. After that it gets at most 3 times what it sent (M4) |
 | End a session with a forged reset | 16 bytes to guess, compared in constant time. The server tells the token of an id only once nobody there has it (§4.7). Made-up ids get none, and whoever collects the tokens of old ones still has to hit an id in use |
 | Have a server that restarted, or two of them, answer each other's resets without end | A reset is shorter than what it answers, so that ends after 15 (§4.7) |

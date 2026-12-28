@@ -73,7 +73,7 @@ public static class NetReason
     public const uint Outdated = 0xFFFF_0007;
 }
 
-/// <summary>How a connection is doing. It counts from the end of the login.</summary>
+/// <summary>How a connection is doing. It counts from the login on, and on UDP the packets that tried the way are among them.</summary>
 public readonly record struct LinkStats
 {
     /// <summary>The smoothed round trip, or zero before the first is known.</summary>
@@ -159,7 +159,7 @@ public sealed class Connection
     /// <summary>Tells it from every other connection of the same server or client.</summary>
     public ConnectionId Id { get; }
 
-    /// <summary>How long nothing may be heard before the connection is Down: at a server its <see cref="NetServerOptions.SilenceLimit"/>, at its client five seconds more, so that the server has let go by the time the client logs in again. A client whose machine slept for longer than the server waits is Down within seconds of waking, unless the server still answers. A client knows it from <see cref="ReceivedKind.Up"/> on, and it is zero before.</summary>
+    /// <summary>How long nothing may be heard before the connection is Down: at a server its <see cref="NetServerOptions.SilenceLimit"/>, at its client five seconds more, so that the server has let go by the time the client logs in again. A client whose machine slept for longer than the server waits is Down within seconds of waking, unless the server still answers. A client learns it from its server during the login, and it is zero until then.</summary>
     public TimeSpan SilenceLimit { get; internal set; }
 
     /// <summary>At a server, the UDP port its client was told to try, or 0 when it was offered none. The client is on UDP only if <see cref="LinkStats.IsOnUdp"/> says so: a port that none of those offered it get through to is closed somewhere on the way. At a client always 0.</summary>

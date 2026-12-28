@@ -19,9 +19,21 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
     double toHighest;
     long epoch;
     long idleFrom;
-    (double Window, double Threshold, double Highest) before;
+    Before before;
+    long firstLost;
     int unfound;
     double beforeTrial;
+
+    readonly record struct Before(
+        double Window,
+        double Threshold,
+        double Highest,
+        double ToHighest,
+        double Estimate,
+        double Prior,
+        long Epoch,
+        long RecoveryFrom
+    );
 
     public override long Window => (long)window;
 
@@ -131,10 +143,9 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
     public override void OnFound(long order)
     {
         kept?.OnFound(order);
-        if (unfound == 0 || --unfound > 0 || window >= before.Window)
+        if (unfound == 0 || order < firstLost || --unfound > 0 || window > before.Window)
             return;
-        (window, threshold, highest) = before;
-        epoch = -1;
+        (window, threshold, highest, toHighest, estimate, prior, epoch, recoveryFrom) = before;
     }
 
     void Grow(int size, long now)
@@ -172,7 +183,17 @@ sealed class Cubic(long rateCap, KeptWindow? kept = null) : Controller
             return;
         if (lost[^1].Time > recoveryFrom)
         {
-            before = (window, threshold, highest);
+            before = new Before(
+                window,
+                threshold,
+                highest,
+                toHighest,
+                estimate,
+                prior,
+                epoch,
+                recoveryFrom
+            );
+            firstLost = lost[0].Order;
             unfound = 0;
             recoveryFrom = now;
             prior = window;

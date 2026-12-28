@@ -40,11 +40,17 @@ sealed class SimulatedReport(int threads, int scale, int firstSeed)
 
     public static readonly ChangeCase[] ChangeCases =
     [
-        new(Change.LessBandwidth, 28_000),
-        new(Change.LessBandwidth, 154_000),
         new(Change.Address, 28_000),
         new(Change.Address, 154_000),
         new(Change.None, 80_000, 4),
+    ];
+
+    static readonly NarrowedCase[] narrowed =
+    [
+        .. from rate in new[] { 32_000L, 64_000L, 125_000L }
+        from roundTrip in new[] { 40 * Ms, 100 * Ms }
+        from buffer in new[] { 0.5, 1, 4 }
+        select new NarrowedCase(rate, roundTrip, buffer),
     ];
 
     static readonly LossyCase[] lossy =
@@ -127,7 +133,11 @@ sealed class SimulatedReport(int threads, int scale, int firstSeed)
             );
         if (Wants("shared"))
         {
-            Shares("Share of a TCP flow's throughput (pass: at most 1.5)", SharedCases, candidates);
+            Shares(
+                "Throughput beside our own CUBIC in packets as large, as a multiple of its (pass: at most 1.5)",
+                SharedCases,
+                candidates
+            );
             Shares(
                 "The same with 0-30 ms of varying delay (pass: at most 1.5)",
                 varyingShares,
@@ -135,12 +145,25 @@ sealed class SimulatedReport(int threads, int scale, int firstSeed)
             );
         }
         if (Wants("change"))
+        {
             Table(
                 "Wait p99 through a change, ms (compared with CUBIC, no limit set)",
                 ChangeCases.Select(c => $"{c.Change} {c.Players}x{c.Load / 1000}K"),
                 candidates,
                 (candidate, i) => $"{Burst(ChangeCases[i], candidate, 40 * scale):0}"
             );
+            Table(
+                $"1 MB/s falls below a load of {NarrowedCase.Load / 1000}K: dropped in the 10 s after, % and compared with CUBIC, and the wait in the queue, ms",
+                narrowed.Select(c => $"{c.Rate / 1000}K {c.RoundTrip / Ms}ms {c.Buffer:0.#}"),
+                candidates,
+                (candidate, i) =>
+                {
+                    var (dropped, wait) = Narrowed(narrowed[i], candidate);
+                    var plain = Narrowed(narrowed[i], Candidate.Plain).Dropped;
+                    return $"{dropped:0.0} x{dropped / plain:0.00} {wait:0}";
+                }
+            );
+        }
         if (Wants("fade"))
             Table(
                 $"10 s at 154K while 80% is lost for a moment every 2 s or so, p99 ms and what took over {Limit} (pass: under {Limit})",
@@ -230,6 +253,16 @@ sealed class SimulatedReport(int threads, int scale, int firstSeed)
         return (
             100.0 * runs.Sum(r => r.Dropped) / runs.Sum(r => r.Offered),
             runs.Average(r => r.Delivered) / 26 / c.Players / 1000
+        );
+    }
+
+    (double Dropped, double Wait) Narrowed(NarrowedCase c, Candidate candidate)
+    {
+        var runs = Each(c, candidate, 24 * scale);
+        var (dropped, offered) = (runs.Sum(r => r.Dropped), runs.Sum(r => r.Offered));
+        return (
+            100.0 * dropped / offered,
+            runs.Sum(r => r.Waited) / (double)(offered - dropped) / Ms
         );
     }
 

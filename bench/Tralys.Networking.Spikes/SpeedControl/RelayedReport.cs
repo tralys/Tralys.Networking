@@ -53,7 +53,7 @@ sealed class RelayedReport(int scale)
         {
             var read = Together(SimulatedReport.SharedCases, candidates, 6 * scale, ref pauses);
             SimulatedReport.Table(
-                "Relay: share of a TCP flow's throughput (pass: at most 1.5)",
+                "Relay: throughput beside our own CUBIC in packets as large, as a multiple of its (pass: at most 1.5)",
                 SimulatedReport.SharedCases.Select(c =>
                     $"{c.Rate / 1000}K {c.RoundTrip / Ms}ms {c.Buffer:0.#}"
                 ),

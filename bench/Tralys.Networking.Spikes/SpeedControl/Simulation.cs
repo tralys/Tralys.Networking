@@ -15,6 +15,9 @@ sealed class QueuedLink(long rate, long buffer) : ILink
     long freeAt;
 
     public bool Cut { get; set; }
+    public long Dropped { get; private set; }
+    public long Offered { get; private set; }
+    public long WaitOfAll { get; private set; }
 
     public void Change(long newRate, long newBuffer, long now)
     {
@@ -26,9 +29,14 @@ sealed class QueuedLink(long rate, long buffer) : ILink
 
     public long? Pass(int bytes, long now)
     {
-        var queued = Math.Max(0, freeAt - now) * rate / Clock.Second;
-        if (Cut || queued + bytes > buffer)
+        var waits = Math.Max(0, freeAt - now);
+        Offered++;
+        if (Cut || (waits * rate / Clock.Second) + bytes > buffer)
+        {
+            Dropped++;
             return null;
+        }
+        WaitOfAll += waits;
         freeAt = Math.Max(freeAt, now) + ((bytes + 28) * Clock.Second / rate);
         return freeAt;
     }

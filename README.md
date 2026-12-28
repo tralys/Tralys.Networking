@@ -116,7 +116,7 @@ new Thread(() =>
 }) { IsBackground = true }.Start();
 ```
 
-- `Append` copies the message into a queue and never waits. A connection whose queue overflows, at 2 MiB unless set, is closed with `DownCause.Overflow`, and so are those that hold the most once all of them together pass `SendMemory`.
+- `Append` copies the message into a queue and never waits. A connection whose queue overflows, at 2 MiB unless set and at 128 KiB while a server has yet to `Admit` it, is closed with `DownCause.Overflow`, and so are those that hold the most once all of them together pass `SendMemory`.
 - `Fits` says beforehand whether a message can be appended without closing anybody. A game that would rather leave out an update than lose a player asks it before each `Append`. When a whole network stalls and `SendMemory` runs low, those who take nothing are refused first, and the others play on.
 - `Admit` says that the application knows the client. Until then it may send messages of up to 8 KiB, then 64 KiB, a full server may drop it for a newcomer, and off UDP each `PumpWorker` takes no more than one read from it. A real server reads a login ticket from the first message before it admits. The client cannot tell when that was, so it sends nothing larger until the server has answered.
 - `Received.Bytes` are valid until the next `TryReceive`.
