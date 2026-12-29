@@ -1,4 +1,9 @@
 #nullable enable
+Tralys.Networking.Testing.BadNetwork
+Tralys.Networking.Testing.BadNetwork.Attach(Tralys.Networking.NetClientOptions! options) -> Tralys.Networking.NetClientOptions!
+Tralys.Networking.Testing.BadNetwork.BadNetwork(Tralys.Networking.Testing.SimPath! path) -> void
+Tralys.Networking.Testing.BadNetwork.Path.get -> Tralys.Networking.Testing.SimPath!
+Tralys.Networking.Testing.BadNetwork.Path.set -> void
 Tralys.Networking.Testing.SimDevice
 Tralys.Networking.Testing.SimDevice.Address.get -> System.Net.IPAddress!
 Tralys.Networking.Testing.SimDevice.Path.get -> Tralys.Networking.Testing.SimPath!
@@ -14,6 +19,8 @@ Tralys.Networking.Testing.SimNetwork.SimNetwork(ulong seed, System.TimeProvider!
 Tralys.Networking.Testing.SimNetwork.UntilNext.get -> System.TimeSpan?
 Tralys.Networking.Testing.SimPath
 Tralys.Networking.Testing.SimPath.<Clone>$() -> Tralys.Networking.Testing.SimPath!
+Tralys.Networking.Testing.SimPath.BytesPerSecond.get -> int?
+Tralys.Networking.Testing.SimPath.BytesPerSecond.init -> void
 Tralys.Networking.Testing.SimPath.Delay.get -> System.TimeSpan
 Tralys.Networking.Testing.SimPath.Delay.init -> void
 Tralys.Networking.Testing.SimPath.Equals(Tralys.Networking.Testing.SimPath? other) -> bool
@@ -27,6 +34,8 @@ Tralys.Networking.Testing.SimPath.LossPercent.get -> int
 Tralys.Networking.Testing.SimPath.LossPercent.init -> void
 Tralys.Networking.Testing.SimPath.PassesUdp.get -> bool
 Tralys.Networking.Testing.SimPath.PassesUdp.init -> void
+Tralys.Networking.Testing.SimPath.QueueBytes.get -> int
+Tralys.Networking.Testing.SimPath.QueueBytes.init -> void
 Tralys.Networking.Testing.SimPath.SimPath() -> void
 Tralys.Networking.Testing.SimPath.TwicePercent.get -> int
 Tralys.Networking.Testing.SimPath.TwicePercent.init -> void

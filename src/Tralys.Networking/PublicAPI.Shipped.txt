@@ -19,12 +19,15 @@ Tralys.Networking.Connection.Admit() -> void
 Tralys.Networking.Connection.Append(scoped System.ReadOnlySpan<byte> message) -> bool
 Tralys.Networking.Connection.CertifiedName.get -> string?
 Tralys.Networking.Connection.Close(uint reason, Tralys.Networking.CloseMode mode) -> void
+Tralys.Networking.Connection.Fits(int length) -> bool
 Tralys.Networking.Connection.Id.get -> Tralys.Networking.ConnectionId
 Tralys.Networking.Connection.IsBehind.get -> bool
 Tralys.Networking.Connection.IsOpen.get -> bool
 Tralys.Networking.Connection.IsSilent.get -> bool
+Tralys.Networking.Connection.OfferedUdpPort.get -> ushort
 Tralys.Networking.Connection.RemoteAddress.get -> Tralys.Networking.NetAddress
 Tralys.Networking.Connection.Room.get -> int
+Tralys.Networking.Connection.SilenceLimit.get -> System.TimeSpan
 Tralys.Networking.Connection.Stats.get -> Tralys.Networking.LinkStats
 Tralys.Networking.Connection.Tag.get -> object?
 Tralys.Networking.Connection.Tag.set -> void
@@ -37,6 +40,7 @@ Tralys.Networking.ConnectionId.Value.get -> long
 Tralys.Networking.ConnectionId.Value.init -> void
 Tralys.Networking.DownCause
 Tralys.Networking.DownCause.Fault = 6 -> Tralys.Networking.DownCause
+Tralys.Networking.DownCause.Forgotten = 7 -> Tralys.Networking.DownCause
 Tralys.Networking.DownCause.Local = 0 -> Tralys.Networking.DownCause
 Tralys.Networking.DownCause.Lost = 3 -> Tralys.Networking.DownCause
 Tralys.Networking.DownCause.Overflow = 5 -> Tralys.Networking.DownCause
@@ -55,16 +59,33 @@ Tralys.Networking.GateLimits.PerNetwork.init -> void
 Tralys.Networking.GateLimits.PerSubscriber.get -> int
 Tralys.Networking.GateLimits.PerSubscriber.init -> void
 Tralys.Networking.LinkStats
+Tralys.Networking.LinkStats.BytesReceived.get -> long
+Tralys.Networking.LinkStats.BytesReceived.init -> void
+Tralys.Networking.LinkStats.BytesSent.get -> long
+Tralys.Networking.LinkStats.BytesSent.init -> void
 Tralys.Networking.LinkStats.Equals(Tralys.Networking.LinkStats other) -> bool
 Tralys.Networking.LinkStats.IsOnUdp.get -> bool
 Tralys.Networking.LinkStats.IsOnUdp.init -> void
 Tralys.Networking.LinkStats.LinkStats() -> void
+Tralys.Networking.LinkStats.LowestRoundTrip.get -> System.TimeSpan
+Tralys.Networking.LinkStats.LowestRoundTrip.init -> void
 Tralys.Networking.LinkStats.PacketsLost.get -> long
 Tralys.Networking.LinkStats.PacketsLost.init -> void
+Tralys.Networking.LinkStats.PacketsMissed.get -> long
+Tralys.Networking.LinkStats.PacketsMissed.init -> void
+Tralys.Networking.LinkStats.PacketsReceived.get -> long
+Tralys.Networking.LinkStats.PacketsReceived.init -> void
 Tralys.Networking.LinkStats.PacketsSent.get -> long
 Tralys.Networking.LinkStats.PacketsSent.init -> void
+Tralys.Networking.LinkStats.QueueTime.get -> System.TimeSpan
 Tralys.Networking.LinkStats.RoundTrip.get -> System.TimeSpan
 Tralys.Networking.LinkStats.RoundTrip.init -> void
+Tralys.Networking.LinkStats.RoundTripVariation.get -> System.TimeSpan
+Tralys.Networking.LinkStats.RoundTripVariation.init -> void
+Tralys.Networking.LinkStats.SendRate.get -> long
+Tralys.Networking.LinkStats.SendRate.init -> void
+Tralys.Networking.LinkStats.Slowdowns.get -> long
+Tralys.Networking.LinkStats.Slowdowns.init -> void
 Tralys.Networking.LinkStats.Unacknowledged.get -> long
 Tralys.Networking.LinkStats.Unacknowledged.init -> void
 Tralys.Networking.LinkStats.Unsent.get -> long
@@ -201,8 +222,12 @@ Tralys.Networking.NetServerOptions.ReceivedBytes.get -> int
 Tralys.Networking.NetServerOptions.ReceivedBytes.init -> void
 Tralys.Networking.NetServerOptions.ReceivedMessages.get -> int
 Tralys.Networking.NetServerOptions.ReceivedMessages.init -> void
+Tralys.Networking.NetServerOptions.ResetKey.get -> System.ReadOnlyMemory<byte>
+Tralys.Networking.NetServerOptions.ResetKey.init -> void
 Tralys.Networking.NetServerOptions.SendMemory.get -> long
 Tralys.Networking.NetServerOptions.SendMemory.init -> void
+Tralys.Networking.NetServerOptions.SilenceLimit.get -> System.TimeSpan
+Tralys.Networking.NetServerOptions.SilenceLimit.init -> void
 Tralys.Networking.NetServerOptions.SocketBuffer.get -> int
 Tralys.Networking.NetServerOptions.SocketBuffer.init -> void
 Tralys.Networking.NetServerOptions.Time.get -> System.TimeProvider!
@@ -220,6 +245,7 @@ Tralys.Networking.Received.ArrivedAt.get -> long
 Tralys.Networking.Received.Bytes.get -> System.ReadOnlySpan<byte>
 Tralys.Networking.Received.Cause.get -> Tralys.Networking.DownCause
 Tralys.Networking.Received.Connection.get -> Tralys.Networking.Connection!
+Tralys.Networking.Received.DescribeHistory() -> string!
 Tralys.Networking.Received.Kind.get -> Tralys.Networking.ReceivedKind
 Tralys.Networking.Received.Reason.get -> uint
 Tralys.Networking.Received.Received() -> void
@@ -323,9 +349,7 @@ static Tralys.Networking.NetLimits.operator !=(Tralys.Networking.NetLimits left,
 static Tralys.Networking.NetLimits.operator ==(Tralys.Networking.NetLimits left, Tralys.Networking.NetLimits right) -> bool
 static Tralys.Networking.NetServerOptions.operator !=(Tralys.Networking.NetServerOptions? left, Tralys.Networking.NetServerOptions? right) -> bool
 static Tralys.Networking.NetServerOptions.operator ==(Tralys.Networking.NetServerOptions? left, Tralys.Networking.NetServerOptions? right) -> bool
-static Tralys.Networking.NetTiming.ClientSilence.get -> System.TimeSpan
 static Tralys.Networking.NetTiming.Login.get -> System.TimeSpan
-static Tralys.Networking.NetTiming.ServerSilence.get -> System.TimeSpan
 static Tralys.Networking.NetTiming.SilentAfter(System.TimeSpan roundTrip) -> System.TimeSpan
 static Tralys.Networking.Refusal.operator !=(Tralys.Networking.Refusal? left, Tralys.Networking.Refusal? right) -> bool
 static Tralys.Networking.Refusal.operator ==(Tralys.Networking.Refusal? left, Tralys.Networking.Refusal? right) -> bool
