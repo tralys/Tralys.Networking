@@ -13,7 +13,6 @@ internal sealed class ServerPaths : PathRules
     const int Amplification = 3;
     const int SmallestProbe = 64;
     const long FirstRetry = Micros.Second;
-    const long LongestRetry = 8 * Micros.Second;
     const int MostDoublings = 8;
     const int TimeoutsUntilGivenUp = 3;
     const int MovesPerSecond = 3;
@@ -30,6 +29,7 @@ internal sealed class ServerPaths : PathRules
     Route home;
     long homeId = -1;
     bool isHeldHome;
+    bool isSilent;
     int moves;
     long packets;
 
@@ -148,6 +148,18 @@ internal sealed class ServerPaths : PathRules
         return Move(home, timeout, now);
     }
 
+    // The client may have nothing to send, and then only an answer tells that it has moved.
+    public override void OnSilent(long now)
+    {
+        isSilent = true;
+        if (Find(newest) is not { ChallengeAt: Micros.Never } path || !IsLastHope(path))
+            return;
+        path.Tries = 0;
+        path.ChallengeAt = now;
+    }
+
+    public override void OnHeard() => isSilent = false;
+
     public override bool TryTake(long timeout, long now, out ProbingPacket packet)
     {
         while (Responses.TryDequeue(out var response))
@@ -162,10 +174,12 @@ internal sealed class ServerPaths : PathRules
         {
             if (now >= path.GivesUpAt)
             {
-                path.ChallengeAt = path.GivesUpAt = Micros.Never;
+                path.GivesUpAt = Micros.Never;
                 if (path.Route == newest && !path.IsProven)
                     History?.Note(Decision.NeverAnswered);
             }
+            if (path.GivesUpAt == Micros.Never && !IsLastHope(path))
+                path.ChallengeAt = Micros.Never;
             if (now < path.ChallengeAt || !CanSend(path, SmallestProbe))
                 continue;
             packet = Spend(path, null, asks: true, timeout, now);
@@ -213,7 +227,7 @@ internal sealed class ServerPaths : PathRules
         long? challenge = null;
         if (asks)
         {
-            if (path.GivesUpAt == Micros.Never)
+            if (path.ChallengeAt == Micros.Never)
                 Ask(path, timeout, now);
             challenge = Challenges.Add(path.Route, size == ShortPacket.Datagram, now);
             path.ChallengeAt = now + NextWait(path);
@@ -221,17 +235,16 @@ internal sealed class ServerPaths : PathRules
         return new ProbingPacket(path.Route, response, challenge, size);
     }
 
-    static long NextWait(Path path) =>
-        Math.Min(
-            path.FirstWait << Math.Min(path.Tries++, MostDoublings),
-            Math.Max(path.FirstWait, LongestRetry)
-        );
+    static long NextWait(Path path) => path.FirstWait << Math.Min(path.Tries++, MostDoublings);
 
     // `timeout` is that of the path in use until now, and nothing is known yet of one to another host.
     long WaitFor(Path path, long timeout) =>
         path.IsProven ? Math.Max(timeout, FirstRetry)
         : path.Route.Remote.IsSameHost(active.Remote) ? timeout
         : FirstRetry;
+
+    // Nobody is heard at the address in use, and the newest packet came from this one.
+    bool IsLastHope(Path path) => isSilent && !path.IsProven && path.Route == newest;
 
     static bool CanSend(Path path, int bytes) => !path.IsLimited || path.Credit >= bytes;
 

@@ -206,9 +206,7 @@ internal abstract class Session<TSelf> : IDisposable
         {
             if (stream.FinishedWriting())
             {
-                if (holdsLogin)
-                    CryptographicOperations.ZeroMemory(outgoing);
-                holdsLogin = false;
+                WipeLogin();
                 if (stream.HasFailedToWrite)
                     Records?.OnWriteFailed();
                 else
@@ -255,7 +253,16 @@ internal abstract class Session<TSelf> : IDisposable
             return;
         stream.Dispose();
         stream = null;
+        WipeLogin();
         outgoing = [];
+    }
+
+    // Welcome holds both secrets, and the write of it may never end (S9).
+    void WipeLogin()
+    {
+        if (holdsLogin)
+            CryptographicOperations.ZeroMemory(outgoing);
+        holdsLogin = false;
     }
 
     // What it received nobody will read any more, and it counts against what everybody together may hold.
@@ -296,6 +303,7 @@ internal abstract class Session<TSelf> : IDisposable
     {
         Dial.Dispose();
         stream?.Dispose();
+        WipeLogin();
         Records?.Dispose();
         closed?.Dispose();
     }

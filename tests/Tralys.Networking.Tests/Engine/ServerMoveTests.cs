@@ -421,6 +421,31 @@ public class ServerMoveTests
 
     [Test]
     [DisplayName(
+        "M3: a server that falls silent asks the newest address again, and goes on until it hears its client"
+    )]
+    public async Task AsksWhileSilent()
+    {
+        var paths = ProvenAt(At(0));
+        paths.OnPacket(At(1), 100 * ShortPacket.Datagram);
+        paths.OnNewest(At(1), 0, 100 * Ms, 0);
+        var asked = new List<long>();
+        for (var now = 0L; now < 60 * Micros.Second; now += 100 * Ms)
+        {
+            if (now == 5 * Micros.Second)
+                paths.OnSilent(now);
+            if (now == 25 * Micros.Second)
+                paths.OnHeard();
+            while (paths.TryTake(100 * Ms, now, out _))
+                asked.Add(now / Micros.Second);
+        }
+
+        await Assert
+            .That(asked)
+            .IsEquivalentTo([0L, 1, 5, 6, 8, 12, 20], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [DisplayName(
         "M3: where only the port is new a challenge is sent again after 1, 2, 4 and 8 timeouts of $timeout ms, and to the address left no sooner than after a second or a timeout"
     )]
     [Arguments(100, new long[] { 0, 100, 300, 700, 1_500 }, new long[] { 0, 1_000 })]

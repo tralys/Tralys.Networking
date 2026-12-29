@@ -84,7 +84,7 @@ A receiver closes the link without an answer when the magic, format or kind is u
 ### 3.3 Secrets
 
 - **S8.** Both secrets are 32 bytes from the system generator, fresh for every Welcome, and never stored or logged.
-- **S9.** At each end a secret builds one sender or one receiver, then its memory is wiped. A second attempt throws: another sender would repeat nonces, and one repeated nonce gives away AES-GCM's authentication key. A retry of the dial gets a new Welcome.
+- **S9.** At each end a secret builds one sender or one receiver, then its memory is wiped, and so are the bytes of the Welcome, whether or not they were ever written out. A second attempt throws: another sender would repeat nonces, and one repeated nonce gives away AES-GCM's authentication key. A retry of the dial gets a new Welcome.
 
 ## 4. UDP packets
 
@@ -206,6 +206,7 @@ Reset, from server to client
   - A login under way and a session on TLS have no other path, and take no notice of reports.
 - **M3. The server moves only to an address that has answered.**
   - A non-probing packet with the highest number so far, from an address that has not, makes the server challenge that address: at once, after 1 s, then doubling, for 3 PTOs or 3 s if that is longer. Where only the port is new the round trip is known, and the first wait is one PTO. It keeps replying to the one in use.
+  - A server that is silent has nobody at the address in use. It challenges the one the newest packet came from again, at once and then as before, and does not give up while it is silent: a client with nothing to send says nothing more from there by itself.
   - Once the new address answers a challenge of 1,200 bytes, however late, the server moves there and challenges the address it left, again after 1 s or a PTO, whichever is longer. A client that never moved answers from there with a newer packet, and is followed back. What was in flight is queued again at once, and a server that had fallen silent sends a PING. Speed control and round trip start over, unless only the port changed. When they do, the first round-trip estimate is how long the answer took, at most 333 ms: an answer that was held up says little of the path.
   - The server remembers eight addresses. For a ninth it lets go of the one heard longest ago, never of the one in use, the newest or the one where the current id was first accepted.
   - **A copy gives an attacker away.** A client uses each id on one path only. When a second copy of the highest-numbered packet arrives from the address where its id was first accepted, and that one is proven, the server goes back and accepts no other address for that id. A copy from anywhere else, or one that comes late, changes nothing.

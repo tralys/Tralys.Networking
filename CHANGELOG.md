@@ -55,6 +55,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Received.Text` says what went wrong when a login over UDP ends because the server broke the protocol. It was empty.
 - `ServerStats.TimedOut` counts a client that falls silent while all places for logins are taken.
 - `Stats.IsOnUdp` is right as soon as `Up` is received.
+- A server whose client has moved to another network asks there again once it hears nothing on the old one. It gave up after
+  three seconds, and dropped a client whose answers had been lost and that had nothing to send.
+- A login that ends before its Welcome is written out leaves no keys behind in memory.
 - A connection on TLS that its peer has closed no longer keeps its worker busy while the application receives nothing.
 
 ## [0.1.0] - 2026-12-25

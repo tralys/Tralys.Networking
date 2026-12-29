@@ -77,6 +77,24 @@ public class LinkTests
     }
 
     [Test]
+    [DisplayName(
+        "S9: a Welcome's keys are gone too when the server is before its client has taken them"
+    )]
+    public async Task WipesUnwrittenKeys()
+    {
+        ScriptedLink link;
+        using (var place = new RealPlace())
+        {
+            link = Enter(place, offersUdp: true);
+            link.TakesBytes = false;
+            link.SayHello();
+            place.Until(() => link.Written.Count > 0);
+        }
+
+        await Assert.That(link.Written[0].There.Span.ContainsAnyExcept((byte)0)).IsFalse();
+    }
+
+    [Test]
     [DisplayName("H4: one that never stops talking has to take turns with everybody else")]
     public async Task TakesTurns()
     {
